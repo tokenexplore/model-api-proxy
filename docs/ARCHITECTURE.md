@@ -42,7 +42,7 @@ flowchart LR
 |---|---|---|---|---|
 | openai | 原生透传 | 原生透传 | 不支持 | embeddings、images/generations、audio/speech、moderations、completions JSON 透传 |
 | anthropic | 转 Messages，含工具和图像、流与非流 | 不支持 | 原生透传 | 不支持 |
-| codex | 复用恢复版本转换 | 复用原生转发 | 复用恢复版本转换 | 不支持 |
+| codex | 独立 Chat ↔ Responses 转换，含工具与 usage | 复用原生转发 | 复用恢复版本转换 | 不支持 |
 
 Gemini、DeepSeek、Qwen、Ollama 等可在具备 OpenAI 兼容服务时配置 `openai` 适配器；此处不声称验证了这些服务，也不内置各家的型号/地址。
 Gemini 原生协议、文件上传、多段表单、双向实时音视频、异步任务查询和通用 Responses ↔ Chat 转换留作后续独立适配器。
@@ -52,3 +52,10 @@ Gemini 原生协议、文件上传、多段表单、双向实时音视频、异�
 新增供应商优先复用 `openai` 或 `anthropic`；协议确有差异再注册新适配器。
 适配器负责请求映射、响应映射、流事件、错误语义及凭据，路由器不增加供应商分支。
 新增能力须覆盖对应模拟上游的流/非流、工具/多模态与错误路径，再按真实凭据进行联调。
+
+## macOS 客户端
+
+SwiftUI 客户端通过 `inspect` 获取不含密钥的配置元数据，通过 `serve` 启动受管理子进程。
+健康、就绪与模型目录复用 HTTP 端点；CLI 的退出码和输出用于校验配置与日志。
+桌面应用只停止自己启动的进程，退出时清理它；不通过端口扫描杀进程，也不接管原有 codex-api-proxy。
+凭据在环境变量中传入子进程，界面输入只保存在当前会话内。构建时可复制本机 Python 及依赖到 .app，使本机运行不依赖全局命令路径。

@@ -23,9 +23,48 @@ python3 -m venv .venv
 
 默认监听 `127.0.0.1:8765`，读取 `~/.codex/auth.json`（或 `$CODEX_HOME/auth.json`）。`/health` 不读取认证、不访问上游。
 
+## 通用网关 CLI
+
+```sh
+cp gateway.example.toml gateway.local.toml
+# 编辑模型 ID、供应商 base_url 和凭据环境变量名
+.venv/bin/model-api-proxy inspect --config gateway.local.toml
+.venv/bin/model-api-proxy check --config gateway.local.toml
+.venv/bin/model-api-proxy models --config gateway.local.toml
+.venv/bin/model-api-proxy serve --config gateway.local.toml
+```
+
+默认监听 `127.0.0.1:8766`。原始代理命令默认仍使用 8765。使用 `Ctrl-C` 停止前台网关。
+`check` 检查本地配置和凭据，不访问模型上游、不刷新 OAuth；退出码 0 表示本地检查通过、1 表示凭据缺失、2 表示配置错误。
+
+选择模型有三种方式：
+
+- 配置别名：`{"model":"coding", ...}`。
+- 显式供应商：`{"model":"remote/org/your-model", ...}`，上游收到 `org/your-model`。
+- 未带前缀的型号：交给 `[gateway].default_provider`；未配置默认供应商时必须使用别名或前缀。
+
+```sh
+curl http://127.0.0.1:8766/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"coding","messages":[{"role":"user","content":"hello"}]}'
+```
+
+设置 `MODEL_PROXY_API_KEY` 可保护本地接口；也可通过 `[server].api_key_env` 指定变量名。外部地址绑定必须配置本地密钥。
+本地密钥与上游凭据分开：上游配置 `api_key_env`，不会收到调用方的 Authorization、x-api-key 或密钥查询参数。
+
+当前适配器为 `openai`、`anthropic`、`codex`。OpenAI 兼容服务原生透传 JSON 与 SSE；Anthropic 额外支持 Chat 的文本、图像、工具调用和流事件转换；通用 Codex Chat 通路补齐原版工具与 usage 转换。
+供应商或模型不支持的端点直接报错。跨协议未覆盖的 Chat 字段会报 400，可在模型配置中显式适配或移除。
+`/v1/models` 展示配置别名，不主动探测上游型号；任意实际型号可以使用供应商前缀调用。
+`/ready` 只检查本地凭据；`/metrics` 计数以收到上游响应头为界，流中后续失败不等同于请求头阶段失败。
+
+设计见 [架构说明](docs/ARCHITECTURE.md)，源码恢复见 [恢复报告](docs/RECOVERY.md)。
+
 ## 验证
 
 ```sh
 python -m pytest
 python scripts/verify_recovery.py
+python scripts/smoke_gateway.py
 ```
+
+测试使用模拟上游，不需要真实 API 密钥；smoke 脚本会启动临时 localhost 服务并在结束时清理。

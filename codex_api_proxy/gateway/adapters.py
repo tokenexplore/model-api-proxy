@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+from dataclasses import replace
+import json
+import os
+from typing import Callable
+
+import httpx
+from starlette.requests import Request
+from starlette.responses import Response
+
+from codex_api_proxy.auth import AuthError, load_proxy_auth
+from codex_api_proxy import main as recovered
+from codex_api_proxy.config import Settings, upstream_client
+from codex_api_proxy.main import create_app
+from .config import ProviderConfig
+from .errors import ConfigError, GatewayError
+from .transport import new_client, query_params, relay_response
+
+ClientFactory = Callable[[ProviderConfig], httpx.AsyncClient]
+
+
+class ProviderAdapter:
+    def __init__(self, provider: ProviderConfig, client_factory: ClientFactory = new_client):
+        self.provider = provider
+        self.client_factory = client_factory
+        self._client: httpx.AsyncClient | None = None
+
+    @property
+    def client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = self.client_factory(self.provider)
+        return self._client
+
+    async def close(self) -> None:
+        if self._client is not None:
+            await self._client.aclose()
+
+    def credential(self) -> str | None:
+        if not self.provider.api_key_env:
+            return None
+        value = os.environ.get(self.provider.api_key_env)
+        if not value:
+            raise GatewayError(503, f"Missing credential for provider {self.provider.name}", "provider_not_ready")
+        return value
+
+    def ready(self) -> bool:
+        try:
+            self.credential()
+            return True
+        except GatewayError:
+            return False
+
+    async def handle(self, endpoint: str, payload: dict, request: Request) -> Response:
+        raise NotImplementedError
+
+
+class OpenAIAdapter(ProviderAdapter):
+    def headers(self, request: Request) -> dict[str, str]:
+        headers = httpx.Headers(self.provider.headers)
+        key = self.credential()
+        if key:
+            headers["authorization"] = f"Bearer {key}"
+        headers["content-type"] = "application/json"
+        headers["x-request-id"] = request.state.request_id
+        if request.headers.get("accept"):
+            headers["accept"] = request.headers["accept"]
+        return dict(headers)
+
+    async def send(self, endpoint: str, payload: dict, request: Request) -> httpx.Response:
+        url = f"{self.provider.base_url}/{endpoint}"
+        return await self.client.send(self.client.build_request(
+            "POST", url, json=payload, headers=self.headers(request), params=query_params(request),
+        ), stream=True)
+
+    async def handle(self, endpoint: str, payload: dict, request: Request) -> Response:
+        return await relay_response(await self.send(endpoint, payload, request))
+
+
+class CodexAdapter(ProviderAdapter):
+    """Call recovered route handlers directly, preserving incremental StreamingResponse."""
+    def __init__(self, provider: ProviderConfig, client_factory: ClientFactory = new_client):
+        super().__init__(provider, client_factory)
+        self.legacy = create_app(replace(Settings.from_env(), api_key=None, proxy=provider.proxy))
+        self.handlers = {
+            route.path.removeprefix("/v1/"): route.endpoint
+            for route in self.legacy.routes
+            if getattr(route, "path", "").startswith("/v1/") and "POST" in getattr(route, "methods", set())
+        }
+
+    @property
+    def client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = (upstream_client(self.provider.proxy) if self.client_factory is new_client
+                            else self.client_factory(self.provider))
+        return self._client
+
+    def ready(self) -> bool:
+        try:
+            load_proxy_auth()  # Local validation only; no refresh or network.
+            return True
+        except (AuthError, OSError):
+            return False
+
+    async def handle(self, endpoint: str, payload: dict, request: Request) -> Response:
+        if endpoint == "chat/completions":
+            return await self.chat(payload, request)
+        body = json.dumps(payload, ensure_ascii=False).encode()
+        scope = dict(request.scope)
+        scope["path"] = f"/v1/{endpoint}"
+        scope["headers"] = [(k, v) for k, v in request.scope["headers"] if k.lower() != b"content-length"]
+        scope["headers"].append((b"content-length", str(len(body)).encode()))
+        sent = False
+
+        async def receive():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return await request.receive()
+
+        self.legacy.state.upstream_client = self.client
+        return await self.handlers[endpoint](Request(scope, receive))
+
+    async def chat(self, payload: dict, request: Request) -> Response:
+        from .responses import chat_to_codex, codex_chat_response
+        try:
+            auth = await recovered.load_proxy_auth_auto_refresh(
+                upstream_proxy=self.provider.proxy, upstream_client_instance=self.client)
+        except AuthError as exc:
+            raise GatewayError(503, "Codex credentials are unavailable", "provider_not_ready") from exc
+        native = auth.mode == "apiKey"
+        converted = payload if native else chat_to_codex(payload)
+        if not native:
+            settings = self.legacy.state.settings
+            from codex_api_proxy.chat_completions import apply_response_controls
+            apply_response_controls(converted, payload, default_reasoning_effort=settings.effective_reasoning_effort,
+                                    default_verbosity=settings.effective_verbosity, default_service_tier=settings.effective_service_tier)
+        response = await recovered._forward_upstream_post(
+            request, json.dumps(converted).encode(), auth,
+            f"{auth.upstream_base.rstrip('/')}/chat/completions" if native else auth.responses_url(),
+            retry_on_unauthorized=True, upstream_proxy=self.provider.proxy,
+            upstream_client_instance=self.client, request_id=request.state.request_id,
+        )
+        return response if native else await codex_chat_response(
+            response, payload["model"], bool(payload.get("stream")), bool(payload.get("stream_options", {}).get("include_usage")))
+
+
+class AdapterRegistry:
+    def __init__(self):
+        self.factories: dict[str, type[ProviderAdapter]] = {}
+
+    def register(self, name: str, adapter: type[ProviderAdapter]) -> None:
+        if name in self.factories:
+            raise ConfigError(f"Adapter already registered: {name}")
+        self.factories[name] = adapter
+
+    def build(self, provider: ProviderConfig, client_factory: ClientFactory) -> ProviderAdapter:
+        factory = self.factories.get(provider.adapter)
+        if factory is None:
+            raise ConfigError(f"Unknown adapter: {provider.adapter}")
+        return factory(provider, client_factory)
+
+
+def default_registry() -> AdapterRegistry:
+    from .anthropic import AnthropicAdapter
+    registry = AdapterRegistry()
+    registry.register("openai", OpenAIAdapter)
+    registry.register("anthropic", AnthropicAdapter)
+    registry.register("codex", CodexAdapter)
+    return registry
