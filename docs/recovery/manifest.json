@@ -1,0 +1,73 @@
+{
+  "distribution": "codex-api-proxy",
+  "version": "0.1.6",
+  "method": "Copy shipped Python source; all modules verified against installed wheel RECORD SHA-256",
+  "files": [
+    {
+      "path": "codex_api_proxy/__init__.py",
+      "sha256": "1f38e200f3b2c3342f243071da19230511a9ffdfdc7546af8ca49e28f96eae26",
+      "size": 94,
+      "lines": 3
+    },
+    {
+      "path": "codex_api_proxy/anthropic_messages.py",
+      "sha256": "b948c4b7d2114239af5ce509b1cc69d5103c1e6908de3095a59939c532af7012",
+      "size": 18237,
+      "lines": 490
+    },
+    {
+      "path": "codex_api_proxy/auth.py",
+      "sha256": "4c6dddca1305c111e05323f258c7becdbbae848440cff9af6b4a07d89fce7d08",
+      "size": 10894,
+      "lines": 332
+    },
+    {
+      "path": "codex_api_proxy/chat_completions.py",
+      "sha256": "3684b66d1c025d49b275617e2a86d3e4e5e4fa73094a31e49e37b85cc93dab5f",
+      "size": 11057,
+      "lines": 354
+    },
+    {
+      "path": "codex_api_proxy/cli.py",
+      "sha256": "e5cc744fcec25dd114fd7cb9c9e62c07c773829ef01f8d9395631b0dc95ac0e8",
+      "size": 21055,
+      "lines": 576
+    },
+    {
+      "path": "codex_api_proxy/config.py",
+      "sha256": "926dfe611b339e3ddfdad4155e6dc0a8e15dc02b30a38f910cf0f60dd2a4020b",
+      "size": 3937,
+      "lines": 123
+    },
+    {
+      "path": "codex_api_proxy/main.py",
+      "sha256": "2f39ecb892ab2b7defe30da45bab8cd82f780bfe3f578a5b1a800e39e050f4e6",
+      "size": 33241,
+      "lines": 887
+    },
+    {
+      "path": "codex_api_proxy/metrics.py",
+      "sha256": "a9ec5a2007d022da57827039d93e1354b71abcaca664af6e4fb90de2a921dc97",
+      "size": 3118,
+      "lines": 67
+    },
+    {
+      "path": "codex_api_proxy/models.py",
+      "sha256": "952647675c8a7813f9c3efcc7f627ccf1026b3849c39084cf3bf7ebbdf73f735",
+      "size": 4120,
+      "lines": 123
+    },
+    {
+      "path": "codex_api_proxy/sse_utils.py",
+      "sha256": "4e49fadc476ff65f2b1e364fb71eb953d3c3915578720abb8504bf158c1d2287",
+      "size": 1064,
+      "lines": 37
+    },
+    {
+      "path": "codex_api_proxy/structured_logging.py",
+      "sha256": "ec08df4a780a81ad92e6393138e24947c5dd923950160824ef3e2466ad6bec5c",
+      "size": 1252,
+      "lines": 52
+    }
+  ]
+}

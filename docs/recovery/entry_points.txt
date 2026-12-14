@@ -1,0 +1,2 @@
+[console_scripts]
+codex-api-proxy = codex_api_proxy.cli:main
