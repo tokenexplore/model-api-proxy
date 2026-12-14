@@ -1,0 +1,36 @@
+# Copy to gateway.local.toml; set credentials in your shell, never in Git.
+[server]
+host = "127.0.0.1"
+port = 8766
+# api_key_env = "MODEL_PROXY_API_KEY"
+
+[gateway]
+default_provider = "codex"
+
+[providers.codex]
+adapter = "codex"
+
+# Uncomment providers you use, and replace model IDs with those your account supports.
+# [providers.remote]
+# adapter = "openai"
+# base_url = "https://your-openai-compatible-service.example/v1"
+# api_key_env = "REMOTE_API_KEY"
+# endpoints = ["chat/completions", "embeddings"]
+# timeout = 120
+
+# [providers.claude]
+# adapter = "anthropic"
+# base_url = "https://your-anthropic-compatible-service.example/v1"
+# api_key_env = "ANTHROPIC_API_KEY"
+
+[models.coding]
+provider = "codex"
+model = "replace-with-your-codex-model-id"
+endpoints = ["chat/completions", "responses", "messages"]
+
+# [models.fast]
+# provider = "remote"
+# model = "your-upstream-model-id"
+# defaults = { temperature = 0.3 }
+# drop_params = ["parallel_tool_calls"]
+# overrides = { max_tokens = 2048 }
