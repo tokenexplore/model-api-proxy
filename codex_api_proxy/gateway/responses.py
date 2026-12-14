@@ -43,6 +43,14 @@ def chat_to_codex(chat: dict) -> dict:
             if content:
                 if not isinstance(content, (str, list)):
                     raise GatewayError(400, "Invalid message content", "invalid_request_error")
+                if isinstance(content, list):
+                    for part in content:
+                        if isinstance(part, str):
+                            continue
+                        if not isinstance(part, dict) or part.get("type") not in {"text", "input_text", "image_url", "input_image"}:
+                            raise GatewayError(400, "Unsupported Codex content part", "invalid_request_error")
+                        if role == "assistant" and part.get("type") in {"image_url", "input_image"}:
+                            raise GatewayError(400, "Assistant images are not supported in Codex Chat conversion", "invalid_request_error")
                 blocks = message_content_to_response_content(content)
                 if role == "assistant":
                     for block in blocks:

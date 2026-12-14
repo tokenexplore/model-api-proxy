@@ -93,6 +93,7 @@ class CodexAdapter(ProviderAdapter):
         if self._client is None or self._client.is_closed:
             self._client = (upstream_client(self.provider.proxy) if self.client_factory is new_client
                             else self.client_factory(self.provider))
+            self._client.timeout = httpx.Timeout(self.provider.timeout, connect=min(30, self.provider.timeout))
         return self._client
 
     def ready(self) -> bool:
