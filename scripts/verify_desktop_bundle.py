@@ -1,0 +1,25 @@
+"""Verify the signed app and exercise its bundled Python without the project venv."""
+from pathlib import Path
+import os
+import subprocess
+
+
+def main():
+    root = Path(__file__).resolve().parents[1]
+    app = root / "dist/Model API Proxy.app"
+    resources = app / "Contents/Resources"
+    python = resources / "python/bin/python3"
+    env = {**os.environ, "PYTHONHOME": str(resources / "python"), "PYTHONPATH": str(resources / "backend"),
+           "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1", "PYTHONSAFEPATH": "1"}
+    env.pop("VIRTUAL_ENV", None)
+    for source in (root / "codex_api_proxy").rglob("*.py"):
+        packaged = resources / "backend" / source.relative_to(root)
+        assert packaged.read_bytes() == source.read_bytes(), f"Stale bundled source: {source.relative_to(root)}"
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+    subprocess.run([str(python), "-c", "import codex_api_proxy.gateway.app as m; print('Bundled backend:', m.__file__)"], env=env, check=True)
+    subprocess.run([str(python), str(root / "scripts/smoke_gateway.py")], env=env, check=True)
+    print("Desktop bundle verified: signature and isolated bundled backend HTTP smoke")
+
+
+if __name__ == "__main__":
+    main()

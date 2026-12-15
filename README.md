@@ -59,12 +59,26 @@ curl http://127.0.0.1:8766/v1/chat/completions \
 
 设计见 [架构说明](docs/ARCHITECTURE.md)，源码恢复见 [恢复报告](docs/RECOVERY.md)。
 
+## macOS 桌面版
+
+原生 SwiftUI 应用位于 `dist/Model API Proxy.app`，内置 Python 和运行依赖；双击即可打开。
+包含服务启停、模型路由、配置编辑、会话凭据、状态与实时日志。
+
+```sh
+# 重新构建本机应用（需要 Swift Command Line Tools）
+.venv/bin/python desktop/build.py
+```
+
+使用说明见 [桌面版说明](desktop/README.md)，验证范围见 [验收记录](docs/VALIDATION.md)。
+CLI 的独立安装包同时保存在 `dist/codex_api_proxy-0.2.0-py3-none-any.whl`。
+
 ## 验证
 
 ```sh
 python -m pytest
 python scripts/verify_recovery.py
 python scripts/smoke_gateway.py
+python scripts/verify_desktop_bundle.py
 ```
 
 测试使用模拟上游，不需要真实 API 密钥；smoke 脚本会启动临时 localhost 服务并在结束时清理。
