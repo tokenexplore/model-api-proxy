@@ -1,6 +1,6 @@
 [package]
 name = "model-api-proxy-desktop"
-version = "0.5.1"
+version = "0.5.2"
 description = "Minimal provider relay for Codex, Claude and OpenCode"
 edition = "2021"
 

@@ -98,3 +98,14 @@ class ProviderHealthTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('attacker',str(self.seen[0].url))
         self.assertNotIn('must-not-leak',str(self.seen[0].url))
         self.assertNotEqual(self.seen[0].headers.get('originator'),'attacker')
+
+    async def test_manual_detection_bypasses_one_minute_cache(self):
+        result=(await self.client.get('/healthz',headers=self.headers)).json()
+        self.assertEqual(result['cache_ttl_seconds'],60)
+        self.assertTrue(result['ok'])
+        self.reply=lambda request:httpx.Response(503)
+        self.assertEqual((await self.client.get('/healthz',headers=self.headers)).status_code,200)
+        response=await self.client.get('/healthz?force=1',headers=self.headers)
+        self.assertEqual(response.status_code,503)
+        self.assertEqual(len(self.seen),2)
+        self.assertFalse(response.json()['cached'])

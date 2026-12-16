@@ -106,6 +106,30 @@ class ProviderManagerTests(unittest.TestCase):
         self.assertEqual([x['event'] for x in events], ['starting','started','stopped'])
         self.assertNotIn('never-log-password', json.dumps(self.manager.logs()))
 
+    def test_one_minute_automatic_interval_and_manual_force(self):
+        self.manager.start('codex',18901,'test-key')
+        with patch.object(self.manager,'_fetch_health',return_value={'ok':True,'status':'healthy','message':'ok'}) as fetch:
+            with patch('codex_api_proxy.desktop.manager.time.monotonic',return_value=100):
+                self.manager.poll_health()
+                if 'codex' in self.manager.health_jobs:
+                    self.manager.health_jobs['codex'][1].result(timeout=2)
+                self.manager.snapshot()
+            with patch('codex_api_proxy.desktop.manager.time.monotonic',return_value=159):
+                self.manager.poll_health()
+                self.assertEqual(fetch.call_count,1)
+            with patch('codex_api_proxy.desktop.manager.time.monotonic',return_value=160):
+                self.manager.poll_health()
+                if 'codex' in self.manager.health_jobs:
+                    self.manager.health_jobs['codex'][1].result(timeout=2)
+                self.manager.snapshot()
+                self.assertEqual(fetch.call_count,2)
+                self.manager.dispatch('check_health',{'provider':'codex'})
+                if 'codex' in self.manager.health_jobs:
+                    self.manager.health_jobs['codex'][1].result(timeout=2)
+                self.manager.snapshot()
+                self.assertEqual(fetch.call_count,3)
+                self.assertTrue(fetch.call_args.args[2])
+
     def test_old_fixed_models_migrate_to_provider_ports(self):
         self.manager.close()
         self.manager.preferences.with_name('preferences.json').write_text(json.dumps({'mappings':[{'model':'previous-fixed-model','port':19101},{'model':'another-model','port':19102}]}))
@@ -160,14 +184,14 @@ class OperationalLogTests(unittest.IsolatedAsyncioTestCase):
                     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://proxy') as client:
                         response=await client.post('/unknown-resource?api_key=query-secret',json={'model':'x','messages':[{'role':'user','content':'private-prompt'}]},headers={'authorization':'Bearer local-private-password'})
                         self.assertEqual(response.status_code,400)
-                raw=path.read_text()
+                raw=log.path.read_text()
                 for secret in ['local-private-password','query-secret','private-prompt','unknown-resource']:
                     self.assertNotIn(secret,raw)
                 entry=json.loads(raw.strip())
                 self.assertEqual(entry['event'],'connection')
                 self.assertEqual(entry['status'],400)
                 self.assertEqual(entry['path'],'/other')
-                self.assertEqual(path.stat().st_mode & 0o777,0o600)
+                self.assertEqual(log.path.stat().st_mode & 0o777,0o600)
             finally:
                 log.close()
 

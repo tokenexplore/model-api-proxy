@@ -21,6 +21,10 @@ export function previewCall(action: string, payload: Record<string, unknown>): u
     row.port = Number(payload.port);
     row.address = `http://${state.ip}:${row.port}${row.id === 'claude' ? '' : '/v1'}`;
   }
+  if (action === 'check_health') {
+    row.health = { ok: null, status: 'checking', message: '正在检测上游（预览）' };
+    setTimeout(() => { row.health = { ok: true, status: 'healthy', message: '上游连通（预览）' }; }, 800);
+  }
   if (action === 'start') {
     row.running = true; row.password_set = Boolean(payload.password); row.health = { ok: true, status: 'healthy', message: '上游连通（预览）' };
     logs.push({ time: new Date().toISOString(), event: 'started', provider: row.id as ProviderId, port: row.port, message: '代理已启动，等待连接（预览）' });

@@ -1,33 +1,100 @@
-"""Small rotating operational logs; never record request bodies, queries or credentials."""
+"""Bounded, human-readable operational history shared safely by all proxy processes."""
+from collections import deque
+from contextlib import contextmanager
 from datetime import datetime, timezone
+import fcntl
 import json
-import logging
-from logging.handlers import RotatingFileHandler
 from pathlib import Path
+import tempfile
 import time
 
 LOG_DIRECTORY = Path.home() / 'Library/Logs/Model API Proxy'
+MAX_ENTRIES = 200
 FIELDS = {'provider', 'port', 'client', 'protocol', 'method', 'path', 'status', 'duration_ms', 'message'}
 
 
 class EventLog:
     def __init__(self, path):
-        self.path = Path(path)
+        self.path = Path(path).parent / 'activity.jsonl'
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.handler = RotatingFileHandler(self.path, maxBytes=1_000_000, backupCount=3, encoding='utf-8')
-        self.path.chmod(0o600)
-        self.handler.setFormatter(logging.Formatter('%(message)s'))
+        with self._locked():
+            if not self.path.exists():
+                entries = []
+                for file in self.legacy_files(self.path.parent):
+                    try:
+                        with file.open() as handle:
+                            for line in deque(handle, maxlen=MAX_ENTRIES):
+                                try:
+                                    entry = json.loads(line)
+                                    if isinstance(entry, dict) and isinstance(entry.get('time'), str):
+                                        entries.append(entry)
+                                except ValueError:
+                                    pass
+                    except OSError:
+                        pass
+                entries.sort(key=lambda entry: entry['time'])
+                self._replace([json.dumps(entry, ensure_ascii=False) + '\n' for entry in entries[-MAX_ENTRIES:]])
+
+    @staticmethod
+    def legacy_files(directory):
+        for stem in ('desktop', 'codex', 'claude', 'opencode'):
+            for suffix in ('', '.1', '.2', '.3'):
+                path = Path(directory) / (stem + '.jsonl' + suffix)
+                if path.exists():
+                    yield path
+
+    @contextmanager
+    def _locked(self, shared=False):
+        lock = self.path.with_name('.activity.lock')
+        with lock.open('a+') as handle:
+            lock.chmod(0o600)
+            fcntl.flock(handle.fileno(), fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+    def _replace(self, lines):
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=self.path.parent, prefix='.activity-', delete=False) as handle:
+                temporary = Path(handle.name)
+                handle.writelines(lines)
+            temporary.replace(self.path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
     def write(self, event, **fields):
         record = {'time': datetime.now(timezone.utc).isoformat(timespec='milliseconds'), 'event': event,
                   **{key: value for key, value in fields.items() if key in FIELDS}}
-        self.handler.handle(logging.LogRecord('proxy.operations', logging.INFO, '', 0,
-                                            json.dumps(record, ensure_ascii=False), (), None))
-        if self.path.exists():
-            self.path.chmod(0o600)
+        try:
+            with self._locked():
+                with self.path.open() as handle:
+                    recent = deque(handle, maxlen=MAX_ENTRIES - 1)
+                self._replace([*recent, json.dumps(record, ensure_ascii=False) + '\n'])
+        except OSError:
+            # Logging failures must not break an in-flight model request.
+            pass
+
+    def entries(self, provider=None):
+        result = []
+        with self._locked(shared=True):
+            try:
+                with self.path.open() as handle:
+                    for line in deque(handle, maxlen=MAX_ENTRIES):
+                        try:
+                            entry = json.loads(line)
+                        except ValueError:
+                            continue
+                        if isinstance(entry, dict) and (provider is None or entry.get('provider') == provider):
+                            result.append(entry)
+            except OSError:
+                pass
+        return result
 
     def close(self):
-        self.handler.close()
+        pass  # Files are opened only while holding the inter-process lock.
 
 
 def safe_path(path):

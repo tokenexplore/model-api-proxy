@@ -104,11 +104,12 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
     @app.get('/v1/status')
     async def upstream_health(request: Request):
         authorize(request, messages=True)
+        force = request.query_params.get('force') == '1'
         if config.default_provider:
-            result = await health_checks[config.default_provider].check()
+            result = await health_checks[config.default_provider].check(force=force)
         else:
             import asyncio
-            results = await asyncio.gather(*(probe.check() for probe in health_checks.values()))
+            results = await asyncio.gather(*(probe.check(force=force) for probe in health_checks.values()))
             result = {'ok': all(row['ok'] for row in results), 'proxy': 'running',
                       'check': 'upstream_models', 'providers': dict(zip(health_checks, results))}
         return JSONResponse(status_code=200 if result['ok'] else 503, content=result,

@@ -129,3 +129,8 @@ footer code { font-family: 'SFMono-Regular', 'Menlo', monospace; margin-left: 3p
 .upstream-status.bad { color: #b5765d; }
 .upstream-status.pending { color: #8f9c80; }
 @media (max-width: 950px) { .provider-foot { flex-wrap: wrap; padding-top: 7px; padding-bottom: 7px; } .endpoint { flex-wrap: wrap; } }
+.log-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 17px; border-top: 1px solid #edf0e7; color: #879579; font-size: 10px; }
+.log-pagination nav { display: flex; gap: 3px; align-items: center; }
+.log-pagination button { border: none; background: transparent; padding: 4px 7px; border-radius: 5px; color: #7a8d6c; font-size: 10px; }
+.log-pagination button[aria-current=page] { background: #e8efdf; color: #52713f; }
+.log-pagination button:disabled { opacity: .35; }

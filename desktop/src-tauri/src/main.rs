@@ -72,6 +72,10 @@ async fn desktop_call(action: String, payload: Value, app: tauri::AppHandle, sta
 
 fn main() {
     if std::env::args().any(|arg| arg == "--backend-self-test") {
+        let isolated = std::env::temp_dir().join(format!("model-proxy-self-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&isolated).expect("isolated test directory");
+        std::env::set_var("MODEL_PROXY_DESKTOP_PREFERENCES", isolated.join("providers.json"));
+        std::env::set_var("MODEL_PROXY_DESKTOP_LOG_DIRECTORY", isolated.join("logs"));
         let executable = std::env::current_exe().expect("executable path");
         let runtime = executable.parent().unwrap().join("../Resources/runtime");
         let mut backend = Backend::start(&runtime).expect("bundled Python bridge startup");
@@ -79,6 +83,8 @@ fn main() {
         assert_eq!(state["providers"].as_array().unwrap().len(), 3);
         assert!(state["providers"].as_array().unwrap().iter().all(|row| row.get("model").is_none()));
         backend.call("logs", json!({})).expect("operational log IPC");
+        drop(backend);
+        std::fs::remove_dir_all(isolated).expect("self-test cleanup");
         println!("Tauri backend self-test passed: bundled runtime, provider-only state, private IPC and logs");
         return;
     }

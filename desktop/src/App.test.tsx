@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import App from './App';
+import App, { LogRows } from './App';
 import type { Snapshot } from './types';
 
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));
@@ -94,9 +94,38 @@ describe('provider desktop', () => {
     expect(screen.getByText('http://192.168.1.10:8766/v1')).toBeVisible();
     await userEvent.click(screen.getByRole('button',{name:'复制 Codex 地址'}));
     expect(call).toHaveBeenCalledWith('copy_address',{provider:'codex'});
-    await userEvent.click(screen.getByRole('button',{name:'复制 Codex 健康检查地址'}));
-    expect(call).toHaveBeenCalledWith('copy_health',{provider:'codex'});
-    await userEvent.click(screen.getByRole('button',{name:'复制 OpenCode 的 Claude 地址'}));
-    expect(call).toHaveBeenCalledWith('copy_address',{provider:'opencode',format:'claude'});
+    expect(screen.getAllByText('复制地址')).toHaveLength(2);
+    expect(screen.queryByText('Claude 地址')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'检测 Codex 地址'}));
+    expect(call).toHaveBeenCalledWith('check_health',{provider:'codex'});
+    expect(call).not.toHaveBeenCalledWith('copy_health',expect.anything());
+  });
+
+  it('shows detection pending without copying anything', async () => {
+    state.providers[0].running=true;
+    await openApp();
+    let release!: (value: Snapshot) => void;
+    call.mockImplementation(async action => action === 'check_health' ? new Promise<Snapshot>(resolve => {release=resolve;}) : action === 'logs' ? [] : structuredClone(state));
+    await userEvent.click(screen.getByRole('button',{name:'检测 Codex 地址'}));
+    expect(screen.getByText('检测中')).toBeVisible();
+    expect(screen.getByRole('button',{name:'检测 Codex 地址'})).toBeDisabled();
+    expect(screen.queryByText('已复制')).not.toBeInTheDocument();
+    release(structuredClone(state));
+    await waitFor(() => expect(screen.queryByText('检测中')).not.toBeInTheDocument());
+  });
+
+  it('paginates the latest 200 activities into ten pages', async () => {
+    const entries=Array.from({length:230},(_,index)=>({time:`2026-12-16T10:00:00Z`,event:'connection',message:`activity-${index}`}));
+    render(<LogRows entries={entries}/>);
+    expect(screen.getAllByRole('row')).toHaveLength(21);
+    expect(screen.getByText('activity-229')).toBeVisible();
+    expect(screen.queryByText('activity-209')).not.toBeInTheDocument();
+    expect(screen.getByText('共 200 条 · 每页 20 条')).toBeVisible();
+    await userEvent.click(screen.getByRole('button',{name:'第 10 页'}));
+    expect(screen.getByText('activity-30')).toBeVisible();
+    expect(screen.queryByText('activity-29')).not.toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'下一页'})).toBeDisabled();
+    await userEvent.click(screen.getByRole('button',{name:'上一页'}));
+    expect(screen.getByRole('button',{name:'第 9 页'})).toHaveAttribute('aria-current','page');
   });
 });

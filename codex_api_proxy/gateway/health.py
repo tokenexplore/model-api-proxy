@@ -14,15 +14,15 @@ from .errors import GatewayError
 
 
 class ProviderHealth:
-    def __init__(self, adapter, *, ttl=15, timeout=6):
+    def __init__(self, adapter, *, ttl=60, timeout=6):
         self.adapter, self.ttl, self.timeout = adapter, ttl, timeout
         self._lock = asyncio.Lock()
         self._result = None
         self._expires = 0
 
-    async def check(self):
+    async def check(self, *, force=False):
         async with self._lock:
-            if self._result is not None and time.monotonic() < self._expires:
+            if not force and self._result is not None and time.monotonic() < self._expires:
                 return {**self._result, 'cached': True}
             started = time.monotonic()
             try:

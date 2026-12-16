@@ -10,9 +10,9 @@
 
 Codex 复用本机登录；Claude 复用已有 `ANTHROPIC_API_KEY`；OpenCode 项代理 **OpenCode Console 模型服务**，使用已有 Console API Key。OpenCode 客户端本身也能连接 Codex / Claude 端口。缺少上游凭据时会显示提示。
 
-复制按钮直接返回可用于客户端的 Base URL：Codex 带 `/v1`，Claude 使用根地址；OpenCode 提供两种协议地址。每个端口还提供 `/healthz` / `/status` 检查真实上游目录访问，支持独立密码和 15 秒缓存。
+复制按钮直接返回可用于客户端的 Base URL：Codex 带 `/v1`，Claude 使用根地址；按钮统一显示“复制地址”。每个端口还提供 `/healthz` / `/status` 检查真实上游目录访问，支持独立密码和 60 秒缓存。
 
-运行日志包含启动、停止、连接来源、协议和状态，不记录提示词、回答、查询参数或密钥。界面支持按提供方筛选，文件自动轮转。
+运行日志包含启动、停止、连接来源、协议和状态，不记录提示词、回答、查询参数或密钥。界面支持按提供方筛选，保留最新 200 条，每页 20 条，超出后自动清理。
 
 - [使用指南与 B 机器连接](docs/USER_GUIDE.md)
 - [开发、构建与安装](docs/DEVELOPMENT.md)

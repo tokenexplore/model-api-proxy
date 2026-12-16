@@ -1,5 +1,4 @@
 """Provider listeners owned by the desktop application, controlled over private stdio IPC."""
-from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -130,24 +129,11 @@ class ProviderManager:
     def logs(self, provider=None):
         if provider is not None and provider not in PROVIDERS:
             raise ValueError('未知提供方')
-        entries = []
-        for path in sorted(self.log_directory.glob('*.jsonl')):
-            try:
-                with path.open() as handle:
-                    for line in deque(handle, maxlen=160):
-                        try:
-                            item = json.loads(line)
-                        except ValueError:
-                            continue
-                        if isinstance(item, dict) and (provider is None or item.get('provider') == provider):
-                            entries.append(item)
-            except OSError:
-                continue
-        return sorted(entries, key=lambda x: x.get('time', ''))[-200:]
+        return self.log.entries(provider)
 
     @staticmethod
-    def _fetch_health(port, password):
-        request = Request(f'http://127.0.0.1:{port}/healthz')
+    def _fetch_health(port, password, force=False):
+        request = Request(f'http://127.0.0.1:{port}/healthz' + ('?force=1' if force else ''))
         if password:
             request.add_header('Authorization', 'Bearer ' + password)
         try:
@@ -174,14 +160,17 @@ class ProviderManager:
                         self.health_states[key] = {'ok': False, 'status': 'check_failed', 'message': '检测未能完成'}
                 del self.health_jobs[key]
 
-    def poll_health(self):
+    def poll_health(self, provider=None, *, force=False):
+        if provider is not None and provider not in PROVIDERS:
+            raise ValueError('未知提供方')
         self._collect_health()
         for key, controller in self.controllers.items():
-            if controller.running and key not in self.health_jobs and time.monotonic() - self.health_last[key] >= 15:
+            if provider is not None and provider != key:
+                continue
+            if controller.running and key not in self.health_jobs and (force or time.monotonic() - self.health_last[key] >= 60):
                 self.health_last[key] = time.monotonic()
-                self.health_jobs[key] = (self.health_epoch[key], self.health_executor.submit(self._fetch_health, self.ports[key], self.access_keys[key]))
-                if self.health_states[key].get('ok') is None:
-                    self.health_states[key] = {'ok': None, 'status': 'checking', 'message': '正在检测上游'}
+                self.health_jobs[key] = (self.health_epoch[key], self.health_executor.submit(self._fetch_health, self.ports[key], self.access_keys[key], force))
+                self.health_states[key] = {'ok': None, 'status': 'checking', 'message': '正在检测上游', 'checking': True}
         return self.snapshot()
 
     def dispatch(self, action, payload):
@@ -193,6 +182,10 @@ class ProviderManager:
             return self.logs(payload.get('provider'))
         if action == 'health':
             return self.poll_health()
+        if action == 'check_health':
+            if payload.get('provider') not in PROVIDERS:
+                raise ValueError('未知提供方')
+            return self.poll_health(payload['provider'], force=True)
         if action == 'configure':
             self.configure(payload.get('provider'), payload.get('port'))
             return self.snapshot()

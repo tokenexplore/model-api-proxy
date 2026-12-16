@@ -18,7 +18,7 @@ def main():
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
     import plistlib
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-    assert info['CFBundleShortVersionString'] == '0.5.1'
+    assert info['CFBundleShortVersionString'] == '0.5.2'
     executable = app / 'Contents/MacOS' / info['CFBundleExecutable']
     subprocess.run([str(executable), '--backend-self-test'], check=True)
     subprocess.run([str(python), "-c", "import codex_api_proxy.gateway.app as m; print('Bundled backend:', m.__file__)"], env=env, check=True)

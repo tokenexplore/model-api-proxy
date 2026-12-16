@@ -1,4 +1,4 @@
-# 开发、构建与安装（0.5.1）
+# 开发、构建与安装（0.5.2）
 
 桌面采用 Tauri 2 + React 18 + TypeScript + Tailwind CSS，与 CC Switch 的主要桌面技术相同。Rust 管理内置 Python 协议引擎，管理命令通过私有 stdin/stdout 管道传递，不开放管理 HTTP 端口。
 
@@ -93,7 +93,7 @@ bundle 检查覆盖版本、源码副本一致性、原生 Rust→内置 Python 
 | desktop/src-tauri/src/main.rs | 原生外壳、单实例、IPC 与退出清理 |
 | codex_api_proxy/desktop/manager.py | 提供方状态、端口偏好、独立管理 |
 | codex_api_proxy/desktop/controller.py | 预留监听 socket 和代理子进程 |
-| codex_api_proxy/desktop/events.py | 轮转基本日志与连接中间件 |
+| codex_api_proxy/desktop/events.py | 200 条活动历史与连接中间件 |
 | codex_api_proxy/desktop/providers.py | 提供方目录与已有凭据复用 |
 | codex_api_proxy/gateway/ | 原生协议转发、认证刷新、流与 WebSocket |
 
