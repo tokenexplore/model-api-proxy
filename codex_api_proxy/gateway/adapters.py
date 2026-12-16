@@ -102,6 +102,22 @@ class OpenAIAdapter(ProviderAdapter):
         return await self.native(endpoint, request, body=json.dumps(payload).encode())
 
 
+class OpenCodeAdapter(OpenAIAdapter):
+    """Native OpenCode Console inference protocols; model selection remains in the client."""
+    native_roots = OpenAIAdapter.native_roots + ('messages',)
+
+    async def native_credentials(self, request):
+        base, headers, auth = await super().native_credentials(request)
+        if base.endswith('/inference/openai/v1'):
+            path = request.url.path.removeprefix('/v1').strip('/')
+            if path == 'models' or path.startswith('models/'):
+                base = base.removesuffix('/openai/v1') + '/v1'
+            elif path == 'messages' or path.startswith('messages/'):
+                base = base.replace('/inference/openai/v1', '/inference/anthropic/v1')
+        headers.setdefault('anthropic-version', request.headers.get('anthropic-version', '2023-06-01'))
+        return base, headers, auth
+
+
 class CodexAdapter(ProviderAdapter):
     native_roots = ("responses", "models", "web_search")
 
@@ -221,6 +237,7 @@ def default_registry() -> AdapterRegistry:
     from .anthropic import AnthropicAdapter
     registry = AdapterRegistry()
     registry.register("openai", OpenAIAdapter)
+    registry.register("opencode", OpenCodeAdapter)
     registry.register("anthropic", AnthropicAdapter)
     registry.register("codex", CodexAdapter)
     return registry

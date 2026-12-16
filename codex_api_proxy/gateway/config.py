@@ -17,6 +17,7 @@ OPENAI_ENDPOINTS = (
 )
 DEFAULT_ENDPOINTS = {
     "openai": OPENAI_ENDPOINTS,
+    "opencode": OPENAI_ENDPOINTS + ("messages", "messages/count_tokens"),
     "anthropic": ("messages", "messages/count_tokens", "files", "skills", "models", "chat/completions"),
     "codex": ("chat/completions", "responses", "models", "web_search", "messages"),
 }

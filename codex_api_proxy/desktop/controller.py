@@ -15,6 +15,7 @@ from urllib.request import ProxyHandler, build_opener
 import uuid
 
 from . import AUTO_MODEL, NATIVE_CLAUDE
+from .providers import PROVIDERS, provider_environment
 
 
 def validate_port(value: str | int) -> int:
@@ -27,13 +28,14 @@ def validate_port(value: str | int) -> int:
 
 
 class ProxyController:
-    def __init__(self, *, environment: dict[str, str] | None = None):
+    def __init__(self, *, environment: dict[str, str] | None = None, event_path=None):
         self.environment = dict(environment) if environment is not None else dict(os.environ)
         self.process: subprocess.Popen | None = None
         self.port = 8766
         self._lock = threading.RLock()
         self._cancel = threading.Event()
         self._log = None
+        self.event_path = event_path
 
     @property
     def running(self) -> bool:
@@ -43,26 +45,27 @@ class ProxyController:
     def address(self) -> str:
         return f"http://127.0.0.1:{self.port}/v1"
 
-    def start(self, port: str | int, password: str = "", *, model: str = "") -> None:
+    def start(self, port: str | int, password: str = "", *, model: str = "", provider: str | None = None) -> None:
         port = validate_port(port)
-        if not isinstance(model, str) or not model.strip():
-            raise ValueError("请选择要绑定的模型")
-        model = model.strip()
-        provider = "anthropic" if model == NATIVE_CLAUDE else "codex"
-        if model == AUTO_MODEL:
+        if provider is not None:
+            if provider not in PROVIDERS:
+                raise ValueError('未知提供方')
+            model = '*'
+        else:
+            if not isinstance(model, str) or not model.strip():
+                raise ValueError("请选择要绑定的模型")
+            model = model.strip()
+            provider = 'claude' if model == NATIVE_CLAUDE else 'codex'
+            if model == AUTO_MODEL:
+                model = '*'
+        self.environment = provider_environment(provider, self.environment)
+        if provider == 'claude':
             model = "*"
-        if provider == "anthropic":
-            model = "*"
-            # Finder apps may not inherit shell exports; reuse explicit Claude settings.
-            try:
-                settings = json.loads((Path.home() / ".claude/settings.json").read_text()).get("env", {})
-                for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"):
-                    if not self.environment.get(key) and isinstance(settings.get(key), str):
-                        self.environment[key] = settings[key]
-            except (OSError, ValueError, AttributeError):
-                pass
             if not self.environment.get("ANTHROPIC_API_KEY"):
                 raise RuntimeError("Claude 原生通路需要可用的 ANTHROPIC_API_KEY；Codex 登录不能替代 Claude 凭据")
+        if provider == 'opencode' and not self.environment.get('OPENCODE_API_KEY'):
+            raise RuntimeError('OpenCode Console 通路需要已有 OPENCODE_API_KEY 或 OpenCode API 凭据')
+        adapter = PROVIDERS[provider]['adapter']
         with self._lock:
             if self.running:
                 raise RuntimeError("代理已经启动")
@@ -89,6 +92,9 @@ class ProxyController:
             instance = uuid.uuid4().hex
             env = {**self.environment, "MODEL_PROXY_DESKTOP_PASSWORD": password,
                    "MODEL_PROXY_DESKTOP_INSTANCE": instance, "PYTHONDONTWRITEBYTECODE": "1"}
+            if self.event_path:
+                env['MODEL_PROXY_DESKTOP_LOG_PATH'] = str(self.event_path)
+                env['MODEL_PROXY_DESKTOP_PROVIDER_ID'] = provider
             # Development and bundled launches both use the same shipped Python modules.
             package_root = str(Path(__file__).resolve().parents[2])
             env["PYTHONPATH"] = package_root
@@ -97,7 +103,7 @@ class ProxyController:
             try:
                 self.process = subprocess.Popen(
                     [sys.executable, "-m", "codex_api_proxy.desktop.server", "--port", str(port),
-                     "--model", model, "--provider", provider, "--listen-fd", str(listener.fileno())],
+                     "--model", model, "--provider", adapter, "--listen-fd", str(listener.fileno())],
                     env=env, stdin=subprocess.DEVNULL, stdout=self._log, stderr=self._log,
                     pass_fds=(listener.fileno(),),
                 )

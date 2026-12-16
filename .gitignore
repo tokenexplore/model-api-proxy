@@ -12,3 +12,7 @@ htmlcov/
 .env
 gateway.local.toml
 .runtime/
+desktop/node_modules/
+desktop/dist/
+desktop/.generated/
+desktop/src-tauri/target/
