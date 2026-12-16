@@ -57,7 +57,7 @@ curl http://127.0.0.1:8766/v1/chat/completions \
 `/v1/models` 展示配置别名，不主动探测上游型号；任意实际型号可以使用供应商前缀调用。
 `/ready` 只检查本地凭据；`/metrics` 计数以收到上游响应头为界，流中后续失败不等同于请求头阶段失败。
 
-设计见 [架构说明](docs/ARCHITECTURE.md)，源码恢复见 [恢复报告](docs/RECOVERY.md)。
+设计见 [架构说明](ARCHITECTURE.md)，源码恢复见 [恢复报告](RECOVERY.md)。
 
 ## 验证
 

@@ -1,0 +1,10 @@
+# B 机器用户级 ~/.codex/config.toml 中合并这些字段，保留其他设置。
+# 替换模型 ID、A 机器的 IP 和端口。密码通过环境变量提供。
+model = "your-bound-model"
+model_provider = "port_proxy"
+
+[model_providers.port_proxy]
+name = "Model API Proxy"
+base_url = "http://192.168.1.10:8766/v1"
+wire_api = "responses"
+env_key = "MODEL_PROXY_PASSWORD"

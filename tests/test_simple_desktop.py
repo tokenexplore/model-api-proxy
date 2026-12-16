@@ -16,6 +16,16 @@ from codex_api_proxy.desktop.server import create_simple_app
 
 
 class SimpleProxyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_anthropic_model_discovery_accepts_api_key_header(self):
+        app = create_simple_app(password="local-password", model="bound-model")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://proxy") as client:
+            for path in ["/models", "/v1/models"]:
+                for key, status in [("wrong-password", 401), ("local-password", 200)]:
+                    response = await client.get(path, headers={"x-api-key": key})
+                    self.assertEqual(response.status_code, status)
+                    if status == 200:
+                        self.assertEqual(response.json()["data"][0]["id"], "bound-model")
+
     async def test_bound_model_overrides_client_or_missing_model_for_all_protocols(self):
         for bound in ["model-a", "organization/model-b"]:
             seen = []

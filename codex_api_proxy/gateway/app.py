@@ -77,7 +77,7 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
     @app.get("/models")
     @app.get("/v1/models")
     async def models(request: Request):
-        authorize(request)
+        authorize(request, messages=True)
         if fixed_model is not None:
             return {"object": "list", "data": [{"id": fixed_model, "object": "model", "created": 0,
                                                  "owned_by": config.default_provider or "proxy"}]}

@@ -53,14 +53,14 @@ def main() -> None:
     shutil.copytree(root / "codex_api_proxy", backend / "codex_api_proxy", ignore=ignore)
     (resources / "runtime-manifest.json").write_text(json.dumps({
         "python": sys.version, "platform": sysconfig.get_platform(),
-        "gateway_version": "0.3.0",
+        "gateway_version": "0.3.1",
         "packages": sorted({f"{dist.metadata['Name']}=={dist.version}" for dist in importlib.metadata.distributions(path=[str(target_library)])}),
     }, indent=2) + "\n")
     with (contents / "Info.plist").open("wb") as handle:
         plistlib.dump({"CFBundleExecutable": "ModelProxyDesktop", "CFBundleIdentifier": "local.model-api-proxy.desktop",
                       "CFBundleName": "Model API Proxy", "CFBundleDisplayName": "Model API Proxy",
                       "CFBundleIconFile": "AppIcon",
-                      "CFBundleVersion": "1", "CFBundleShortVersionString": "0.3.0", "CFBundlePackageType": "APPL",
+                      "CFBundleVersion": "2", "CFBundleShortVersionString": "0.3.1", "CFBundlePackageType": "APPL",
                       "LSMinimumSystemVersion": "13.0", "NSHighResolutionCapable": True,
                       "NSHumanReadableCopyright": "Local model gateway workspace"}, handle)
     subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(app)], check=True)

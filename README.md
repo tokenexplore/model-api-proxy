@@ -2,6 +2,8 @@
 
 Python 编写的极简 macOS 模型端口代理。
 
+**第一次使用请看 [完整使用指南](docs/USER_GUIDE.md)**，其中包含 A 机器启动、B 机器连接、Codex / Claude Code 示例和常见问题。
+
 ## 使用
 
 1. 打开“应用程序”中的 **Model API Proxy**。
@@ -16,6 +18,13 @@ Python 编写的极简 macOS 模型端口代理。
 
 服务监听本机所有 IPv4 接口，其他机器通过本机 IP 和对应端口访问。支持根地址和 `/v1` 地址的 Chat Completions、Responses、Messages 请求。
 实际可用模型由本机登录账号决定；不同供应商的高级接入仍由通用网关支持。
+
+## 文档入口
+
+- [日常使用与客户端连接](docs/USER_GUIDE.md)
+- [源码运行、构建与安装](docs/DEVELOPMENT.md)
+- [高级 CLI 与供应商接入](docs/ADVANCED.md)
+- [架构说明](docs/ARCHITECTURE.md) · [验证记录](docs/VALIDATION.md) · [源码恢复](docs/RECOVERY.md)
 
 ## 源码与构建
 
