@@ -1,12 +1,17 @@
-# 交付验证记录（0.4.0）
+# 交付验证记录（0.5.0）
 
-- 原始 11 个模块、3044 行由 `scripts/verify_recovery.py` 校验，保持恢复版本的 SHA-256。
-- Python 测试 62 项：涵盖原网关、端口冲突、自动/固定模型、原生 HTTP/SSE/WebSocket、压缩字节、扩展字段、401 刷新、usage、签名、文件和资源子路径。
-- Codex CLI 0.178.0：隔离客户端经本地代理与模拟上游完成一次请求；经真实 Codex 账号上游的最小生成也已通过；HTTP 高 reasoning 请求和读取临时随机文件的工具往返通过。
-- Codex 真实压缩：合成对话经 `/responses` 发送 `compaction_trigger`，收到压缩事件、compaction 输出与真实 usage。独立 `/responses/compact` 在本机账号返回 404，代理保留该错误。
-- Claude Code 2.1.128：隔离客户端经 Claude 原生代理与模拟 Anthropic 上游完成一次请求。当前没有原生 Claude 凭据，尚未完成真实 Claude 上游验收。
-- WebSocket 使用真实本地上游服务验证双向文本/二进制帧、未知事件、多轮消息和关闭清理；真实 Codex CLI 经代理连接官方 WebSocket 并收到响应帧、最终回答的最小请求，以及高 reasoning 工具往返均已通过；握手元数据有回归测试。
-- 桌面自检覆盖自动/Claude 原生选项、映射启停、冲突提示、密码、偏好保存和退出清理。同模型不同端口允许；重复端口拒绝。
-- .app 内置 Python/Tcl/Tk 与 websockets，构建不使用 Swift；构建脚本验证本地 ad-hoc 签名和窗口自检，bundle 验证脚本检查源码一致性与内置运行时 localhost HTTP smoke。
+- 原始 11 个模块、3044 行由 `scripts/verify_recovery.py` 校验，保持恢复版本 SHA-256。
+- Python 测试 **69 项通过**：原协议测试继续通过；新增提供方映射、不同密码隔离、实际双端口监听、私有管理管道 EOF 后清理、旧偏好迁移、日志隐私和 OpenCode 原生路由。
+- React 交互测试 **5 项通过**：无模型选择、独立密码、启停、端口冲突即时恢复、失败重试与日志筛选。
+- TypeScript 类型检查、Vite 生产构建、Rust 编译检查与 Tauri release 构建通过。
+- Headless Chrome 对显式界面预览完成操作验收；最小窗口宽度无横向溢出，无浏览器运行异常。截图保存在忽略的 `.runtime/`，没有将预览当成真实上游。
+- Tauri 应用内置运行时的原生 Rust→Python IPC 自检通过；模型字段不出现在桌面状态。自带运行时 localhost HTTP smoke、源码一致性和 ad-hoc 签名检查通过。
+- 安装包更新到 `/Applications/Model API Proxy.app`，旧应用备份在忽略的 `.runtime/installed-backups/`。安装后的签名、源码副本和原生 IPC 再次验证。
 
-真实生成和压缩探针使用本机 Codex 账号与额度。其他协议测试使用模拟上游；没有宣称真实长会话、自动压缩与所有工具工作流已经逐项完成官方验收。复验命令和能力边界见 [COMPATIBILITY.md](COMPATIBILITY.md)。
+## 继承的真实客户端协议验收
+
+0.4.0 已验证真实 Codex CLI 经代理到官方上游的 HTTP、WebSocket 最小生成、高 reasoning 请求和临时文件工具往返；独立压缩请求通过 `/responses` 的 compaction_trigger 获得压缩输出和实际 usage。此次保留该协议实现，原回归测试继续通过。
+
+Claude Code 真实客户端经原生代理和模拟 Anthropic 上游的请求已通过；本机缺少 Claude 原生凭据，尚未验收官方上游。OpenCode Console 当前只完成模拟上游的端点、凭据与模型保留测试；尚未完成真实账号验收。
+
+不宣称长时间编码、自动压缩、复杂多工具链与所有上游功能均已逐项完成真实账号验收。能力、边界和可选复验脚本见 [COMPATIBILITY.md](COMPATIBILITY.md)。

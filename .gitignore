@@ -16,3 +16,4 @@ desktop/node_modules/
 desktop/dist/
 desktop/.generated/
 desktop/src-tauri/target/
+desktop/src-tauri/gen/

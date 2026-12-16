@@ -1,71 +1,100 @@
-# 源码运行与 macOS 构建
+# 开发、构建与安装（0.5.0）
 
-日常使用不需要执行这些命令；桌面操作请看[使用指南](USER_GUIDE.md)。
+桌面采用 Tauri 2 + React 18 + TypeScript + Tailwind CSS，与 CC Switch 的主要桌面技术相同。Rust 管理内置 Python 协议引擎，管理命令通过私有 stdin/stdout 管道传递，不开放管理 HTTP 端口。
 
-## 准备环境
+## 环境
 
-在具有桌面会话的 macOS 上使用 uv 管理独立 Python。当前打包流程已验证的是 Python 3.14.5 / Tcl/Tk 9；并非所有系统或 Homebrew Python 都附带 Tk。
+需要 macOS 13+、Command Line Tools、Node/npm、Rust/Cargo 和项目 Python 环境。当前构建验证使用独立 Python 3.14.5；无需安装完整 Xcode。
 
 ```sh
-git clone git@github.com:tokenexplore/model-api-proxy.git
-cd model-api-proxy
 uv python install 3.14.5
 uv venv --python 3.14.5 .venv
 uv pip install --python .venv/bin/python -e '.[dev]'
-.venv/bin/python -c 'import tkinter; print(tkinter.TkVersion)'
+cd desktop
+npm ci
 ```
 
-uv 需要预先安装。上面的安装步骤需要联网；有缓存时可自行使用 uv 的 offline 选项。项目使用 Python >=3.11，但当前桌面打包脚本针对上述独立 Python/Tk 布局。
+Rust 的准备方式见 [Tauri 官方前置要求](https://v2.tauri.app/start/prerequisites/)。首次构建会下载并编译 Rust 依赖，后续使用缓存。
 
-## 开发运行
+## 开发
+
+从项目根目录准备内置资源，然后启动 Tauri：
 
 ```sh
-.venv/bin/python -m codex_api_proxy.desktop.app
+.venv/bin/python desktop/build.py --prepare-only
+cd desktop
+npm run desktop
 ```
 
-窗口自动读取运行账户的 Codex 登录和模型列表，使用该账户的偏好目录。程序启动映射后绑定所有 IPv4 接口；开发时使用空闲端口。
+Cargo 需要在 PATH 中；用 rustup 安装时通常位于 `~/.cargo/bin`。正式构建脚本会将这个目录加入子进程 PATH，不修改 shell 配置。
+开发桌面复用当前用户的凭据与端口偏好，不自动启动代理。
 
-## 验证
+只查看界面时可运行显式预览：
+
+```sh
+cd desktop
+VITE_DESKTOP_PREVIEW=1 npm run dev
+```
+
+打开输出的 localhost 地址。预览带有明显标识，使用开发数据，不连接真实上游；生产构建不启用这个模式。
+
+## 测试
+
+从项目根目录：
 
 ```sh
 .venv/bin/python -m pytest -q
-.venv/bin/python -m codex_api_proxy.desktop.app --self-test
-.venv/bin/python scripts/smoke_gateway.py
-python3 scripts/verify_recovery.py
+.venv/bin/python scripts/verify_recovery.py
+npm --prefix desktop test
+npm --prefix desktop run build
 ```
 
-pytest 包含 localhost 监听测试。窗口自检使用临时偏好和模拟模型名，不请求真实模型生成；需要 macOS 图形会话。
-smoke 使用临时模拟上游，不需要真实 API key。恢复校验确认原始 11 个模块保持原样。真实客户端、可选真实账号和压缩探针见 [COMPATIBILITY.md](COMPATIBILITY.md)。
+Python 测试包括实际监听端口、不同提供方的密码隔离、管理管道 EOF 后清理、模型原样转发与日志隐私。前端测试包括提供方控件、密码隔离、端口冲突、失败重试和日志筛选。
 
-## 构建与验证安装包
+可选浏览器验收需要本机 Chrome 与 Playwright。先启动上述显式预览，再执行：
+
+```sh
+uv pip install --python .venv/bin/python -e '.[ui-test]'
+.venv/bin/python scripts/smoke_desktop_ui.py
+```
+
+该脚本验证页面操作，截图保存到忽略的 `.runtime/`。它只接受带预览标识的页面，不启动真实服务。真实客户端协议脚本和账号测试见 [COMPATIBILITY.md](COMPATIBILITY.md)。
+
+## 构建
 
 ```sh
 .venv/bin/python desktop/build.py
-.venv/bin/python scripts/verify_desktop_bundle.py
 ```
 
-输出 `dist/Model API Proxy.app`，内置 Python、Tcl/Tk、后端和运行依赖。脚本会重新生成 dist 中的同名应用，并运行窗口自检与签名检查。
-不需要 Swift/Xcode 编译；使用 macOS 自带的 codesign 做本地 ad-hoc 签名，没有 Developer ID 公证。产物架构跟随构建机器。
-`--skip-tests` 只适合明确单独执行测试的构建场景，不代表应用已验证。
+脚本准备内置运行时、执行 Python/前端测试、TypeScript 构建、Tauri release 编译、打包、ad-hoc 签名和 bundle 检查。输出：
 
-确认旧应用已退出后，可以安装或更新：
+`dist/Model API Proxy.app`
+
+`--skip-tests` 只跳过已单独运行的 Python/前端测试；仍执行类型检查、构建和 bundle 检查。`--prepare-only` 仅准备开发资源。
+安装包包含运行依赖，不要求使用者安装 Python/Node/Rust。Tauri 使用 macOS WebKit，未做 Developer ID 公证；产物架构随构建机器。
+
+## 安装与验证
+
+确认旧应用已退出。更新时替换整个应用包，避免旧 Tk 启动器和资源残留；可以先将旧包移动到备份目录，再复制新包。
 
 ```sh
 ditto 'dist/Model API Proxy.app' '/Applications/Model API Proxy.app'
 codesign --verify --deep --strict '/Applications/Model API Proxy.app'
+.venv/bin/python scripts/verify_desktop_bundle.py
 ```
 
-应用内部包含构建时的代码副本。修改源码后须重新构建并更新应用，已安装版本不会自动跟随源码变化。dist、.venv、运行日志和本地配置不提交到 Git。
+bundle 检查覆盖版本、源码副本一致性、原生 Rust→内置 Python 的实际 IPC、自带运行时 HTTP smoke 和签名。`model-api-proxy-desktop` 或 `python -m codex_api_proxy.desktop.app` 现在都打开 Tauri 应用，不再打开 Tk 窗口。
 
 ## 代码入口
 
-| 文件 | 作用 |
+| 路径 | 作用 |
 |---|---|
-| `codex_api_proxy/desktop/app.py` | 窗口和映射操作 |
-| `codex_api_proxy/desktop/controller.py` | 端口占用检查、继承监听 socket、服务启停 |
-| `codex_api_proxy/desktop/server.py` | 自动/固定模型与原生供应商入口 |
-| `codex_api_proxy/desktop/bindings.py` | 重复端口检查、模型发现和本机地址 |
-| `codex_api_proxy/gateway/` | 协议适配、请求路由和 HTTP 转发 |
-| `desktop/build.py` | .app 打包 |
+| desktop/src/App.tsx | 提供方控件、端口、独立密码、日志 |
+| desktop/src-tauri/src/main.rs | 原生外壳、单实例、IPC 与退出清理 |
+| codex_api_proxy/desktop/manager.py | 提供方状态、端口偏好、独立管理 |
+| codex_api_proxy/desktop/controller.py | 预留监听 socket 和代理子进程 |
+| codex_api_proxy/desktop/events.py | 轮转基本日志与连接中间件 |
+| codex_api_proxy/desktop/providers.py | 提供方目录与已有凭据复用 |
+| codex_api_proxy/gateway/ | 原生协议转发、认证刷新、流与 WebSocket |
 
-架构见 [ARCHITECTURE.md](ARCHITECTURE.md)，原包恢复依据见 [RECOVERY.md](RECOVERY.md)。
+构建产物、依赖缓存、运行日志、个人配置与密钥均不提交。原版恢复内容仍按 SHA-256 单独校验。

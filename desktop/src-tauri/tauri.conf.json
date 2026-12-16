@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Model API Proxy",
+  "version": "0.5.0",
+  "identifier": "local.model-api-proxy.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{"label": "main", "title": "Model API Proxy", "width": 1060, "height": 770, "minWidth": 900, "minHeight": 650, "center": true}],
+    "security": {"csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"}
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": ["../assets/AppIcon.icns"],
+    "resources": {"../.generated/runtime/": "runtime/"},
+    "macOS": {"minimumSystemVersion": "13.0", "signingIdentity": "-"}
+  }
+}

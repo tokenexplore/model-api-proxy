@@ -1,21 +1,22 @@
-# 原生协议、跨协议与实际验收（0.4.0）
+# 原生协议、跨协议与实际验收（0.5.0）
 
-## 三种通路
+## 提供方通路
 
-| 通路 | 上游 | 模型选择 | 实现方式 |
+| 提供方 | 上游凭据 | 模型选择 | 实现方式 |
 |---|---|---|---|
-| Codex 自动 | 本机 Codex 登录或其 OpenAI API Key | 客户端选择 | Responses HTTP/SSE/WebSocket 原生转发 |
-| Claude 原生自动 | ANTHROPIC_API_KEY 与可选 ANTHROPIC_BASE_URL | 客户端选择 | Anthropic HTTP/SSE 原生转发 |
-| Codex 固定模型 | 本机 Codex 登录 | 端口选择 | 原生 Responses 替换 model；Chat/Messages 按需协议转换 |
+| Codex | 本机 Codex 登录或其 OpenAI API Key | B 客户端选择 | Responses HTTP/SSE/WebSocket 原生转发 |
+| Claude | 已有 ANTHROPIC_API_KEY 与可选 ANTHROPIC_BASE_URL | B 客户端选择 | Anthropic HTTP/SSE 原生转发 |
+| OpenCode | 已有 Console API Key | B 客户端选择 | Console OpenAI / Anthropic 原生端点转发 |
 
-Claude 原生凭据从进程环境或用户 Claude settings 的 env 字段读取。当前不实现 Claude Pro/Max OAuth 登录、钥匙串读取或令牌续期；这些不能用 Codex 登录替代。
-默认不修改已有固定映射；新建映射优先选择自动模式。
+0.5.0 桌面不暴露固定模型，按提供方映射独立端口和密码。旧模型映射会移除模型限制。高级 Python 工厂的 fixed_model 参数仅保留作旧 API 兼容。
+Claude 原生凭据从环境或用户 Claude settings.env 读取；不实现 Pro/Max OAuth、钥匙串读取或令牌续期。OpenCode 当前复用 API key，不支持其 Console OAuth 登录。它们不能使用 Codex 登录替代。
+OpenCode 客户端可以连接任意兼容提供方；桌面 OpenCode 项专指 Console 上游服务，参考 [官方 API 概览](https://opencode.ai/docs/console/api/)。
 
 ## 原生转发的内容
 
 - 未知 JSON 扩展字段不经过字段白名单，不重建 thinking、context_management、compaction、reasoning、tool 或 usage。
 - 保留扩展请求头，如 OpenAI-Beta、anthropic-beta、session 和 SDK 标识；本地代理密码被上游凭据替换，不向上游泄露。
-- 自动模式转发压缩请求原始字节与 Content-Encoding；响应原始编码和未知 SSE 事件也保留。
+- 提供方模式转发压缩请求原始字节与 Content-Encoding；响应原始编码和未知 SSE 事件也保留。
 - Codex：responses、responses/compact、responses/input_tokens、response 资源查询/删除及相关子路径、模型目录和 web_search 路由。
 - Claude：messages、messages/count_tokens、文件、Skills、模型目录及其子路径；压缩和 thinking 等 Messages 请求字段、签名与缓存 usage 原样透传。
 - Responses WebSocket 转发文本、二进制帧、stream_id、previous_response_id 和未知事件，支持本地鉴权和上游 OAuth 401 后一次重试，保留上游握手中的 turn-state、reasoning 和模型元数据。
@@ -41,6 +42,7 @@ Claude→Codex 不等同于 Claude 原生。Claude 签名、原生压缩和精�
 | WebSocket 协议 | 真实本地 WebSocket 服务验证双向文本/二进制帧、多轮事件、鉴权和关闭清理；真实 Codex CLI 经代理连接官方 WebSocket 的最小生成及高 reasoning 工具往返均通过，并确认实际收到帧 |
 | Codex CLI 0.178.0 | 隔离客户端→代理→模拟上游通过；真实账号最小生成、HTTP 高 reasoning 请求与临时文件工具往返通过 |
 | Claude Code 2.1.128 | 隔离客户端→原生代理→模拟 Anthropic 上游的一次完整请求通过 |
+| OpenCode Console | 模拟上游验证 Responses / Messages / 模型目录的地址、凭据替换和 B 客户端模型保留；没有可用真实凭据，尚未完成官方上游验收 |
 | Claude 官方上游 | 当前机器没有可用 ANTHROPIC_API_KEY，尚未完成真实 Claude 账号的端到端验收 |
 | 真实客户端长时间编码、自动压缩、复杂多工具链 | 尚未完成逐项真实上游验收，不宣称“全部已与官方等价” |
 

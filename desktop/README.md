@@ -1,19 +1,17 @@
-# Python 桌面版
+# Tauri 桌面版
 
-日常操作、B 机器客户端连接和排错见 [完整使用指南](../docs/USER_GUIDE.md)。源码环境与打包步骤见 [构建说明](../docs/DEVELOPMENT.md)。
+采用与 CC Switch 相同的主要桌面技术：Tauri 2、React、TypeScript、Tailwind CSS。图标使用 Lucide，界面不再使用 Python/Tkinter。
 
-界面只有模型端口映射和可选密码。每条映射可独立启动或停止。端口唯一，模型可重复。默认自动模式保留客户端选模，选择具体模型时才固定模型。
-模型优先从本机 Codex 配置和缓存读取，后台更新可用模型列表；列表暂不可用时也可直接输入模型 ID。
-具体模型端口会覆盖客户端 model；自动模式则原样保留。Claude 官方协议请选择“Claude 原生”，需要已有 Claude API Key。服务监听 0.0.0.0，复制的地址供其他机器使用。
+每个提供方只有端口、独立密码和启停；模型由 B 机器选择。基本日志展示启动、停止和连接，支持提供方筛选。密码仅在会话内保存。
 
-代码全部位于 `codex_api_proxy/desktop/`。使用标准库 Tkinter；Python 运行时已带 Tcl/Tk。
+- `src/`：React 页面、样式与界面测试。
+- `src-tauri/`：Rust 桌面外壳、单实例和私有 IPC。
+- `../codex_api_proxy/desktop/`：提供方进程管理、凭据复用与基本日志。
+- `package_runtime.py`：将 Python 协议引擎与依赖打包为 Tauri 私有资源。
+- `build.py`：验证、编译和打包。
 
 ```sh
 .venv/bin/python desktop/build.py
 ```
 
-产物 `dist/Model API Proxy.app` 内置运行时和后端，采用本地 ad-hoc 签名。
-保存的偏好只有模型和端口，路径为 `~/Library/Application Support/Model API Proxy/preferences.json`；密码不落盘。
-关闭窗口或 Cmd-Q 会结束本应用启动的所有映射，不接管其他进程。
-
-旧 Swift 版本保存在 Git 标签 `gateway-v0.2.0`；当前源代码与构建流程均已移除 Swift。
+详细开发步骤见 [DEVELOPMENT.md](../docs/DEVELOPMENT.md)，使用方式见 [USER_GUIDE.md](../docs/USER_GUIDE.md)。
