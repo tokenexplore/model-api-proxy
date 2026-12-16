@@ -21,6 +21,7 @@ from .config import GatewayConfig
 from .errors import GatewayError
 from .routing import ModelRouter
 from .transport import new_client
+from .health import ProviderHealth
 
 
 def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = None,
@@ -32,6 +33,7 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
     router = ModelRouter(config, direct_models=direct_models)
     metrics = Metrics()
     started_at = time.monotonic()
+    health_checks = {name: ProviderHealth(adapter) for name, adapter in adapters.items()}
 
     @asynccontextmanager
     async def lifespan(app):
@@ -95,6 +97,22 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
         ok = all(statuses.values())
         return JSONResponse(status_code=200 if ok else 503, content={"ok": ok, "providers": statuses,
                             "check": "local_credentials_only"})
+
+    @app.get('/healthz')
+    @app.get('/status')
+    @app.get('/v1/healthz')
+    @app.get('/v1/status')
+    async def upstream_health(request: Request):
+        authorize(request, messages=True)
+        if config.default_provider:
+            result = await health_checks[config.default_provider].check()
+        else:
+            import asyncio
+            results = await asyncio.gather(*(probe.check() for probe in health_checks.values()))
+            result = {'ok': all(row['ok'] for row in results), 'proxy': 'running',
+                      'check': 'upstream_models', 'providers': dict(zip(health_checks, results))}
+        return JSONResponse(status_code=200 if result['ok'] else 503, content=result,
+                            headers={'cache-control': 'no-store'})
 
     @app.get("/models")
     @app.get("/v1/models")

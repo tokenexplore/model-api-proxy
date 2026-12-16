@@ -22,11 +22,11 @@ function ProviderCard({ provider, draft, busy, working, invalid, error, onChange
   onChange: (draft: Draft) => void; onToggle: () => void; onSave: () => void;
 }) {
   const [visible, setVisible] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState('');
   const [copyError, setCopyError] = useState('');
   const Icon = icons[provider.id];
-  const copy = async () => {
-    try { await call('copy_address', { provider: provider.id }); setCopyError(''); setCopied(true); setTimeout(() => setCopied(false), 1800); }
+  const copy = async (format = 'default') => {
+    try { await call(format === 'health' ? 'copy_health' : 'copy_address', { provider: provider.id, ...(format === 'claude' ? { format } : {}) }); setCopyError(''); setCopied(format); setTimeout(() => setCopied(''), 1800); }
     catch { setCopyError('复制失败，请手动复制地址'); }
   };
   return <article className={`provider-card ${provider.running ? 'is-running' : ''}`} aria-label={`${provider.name} 提供方`}>
@@ -43,8 +43,8 @@ function ProviderCard({ provider, draft, busy, working, invalid, error, onChange
       <div className="toggle-group"><button type="button" role="switch" aria-label={`${provider.name} 代理`} aria-checked={provider.running} disabled={busy || (!provider.running && invalid)} className={`service-switch ${provider.running ? 'enabled' : ''}`} onClick={onToggle}><span>{working && <Loader2 size={12} className="animate-spin"/>}</span></button><span>{working ? '处理中' : provider.running ? '停止' : '启动'}</span></div>
     </div>
     <div className="provider-foot">
-      {error ? <span className="card-error" role="alert">{error}</span> : <span className={`credential ${provider.credential_ready ? 'ready' : ''}`} title={provider.credential_hint}><KeyRound size={12}/>{provider.credential_ready ? '已读取本机凭据' : provider.credential_hint}</span>}
-      <div className="endpoint"><span className={provider.running ? '' : 'muted'}>{provider.address}</span><button type="button" className="copy-button" aria-label={`复制 ${provider.name} 地址`} onClick={copy} disabled={!provider.running}>{copied ? <Check size={13}/> : <Copy size={13}/>}<span>{copied ? '已复制' : '复制地址'}</span></button></div>
+      {error ? <span className="card-error" role="alert">{error}</span> : provider.running ? <span className={`upstream-status ${provider.health?.ok === true ? 'good' : provider.health?.ok === false ? 'bad' : 'pending'}`} title={provider.health?.checked_at ? `最近检测：${new Date(provider.health.checked_at).toLocaleTimeString()}` : ''}><Radio size={12}/>{provider.health?.message || '等待上游检测'}</span> : <span className={`credential ${provider.credential_ready ? 'ready' : ''}`} title={provider.credential_hint}><KeyRound size={12}/>{provider.credential_ready ? '已读取本机凭据' : provider.credential_hint}</span>}
+      <div className="endpoint"><span className={provider.running ? '' : 'muted'}>{provider.address}</span><button type="button" className="copy-button" aria-label={`复制 ${provider.name} 地址`} onClick={() => void copy()} disabled={!provider.running}>{copied === 'default' ? <Check size={13}/> : <Copy size={13}/>}<span>{copied === 'default' ? '已复制' : provider.id === 'codex' ? '复制 CC Switch 地址' : provider.id === 'opencode' ? '复制 /v1 地址' : '复制 Claude 地址'}</span></button>{provider.id === 'opencode' && <button type="button" className="copy-button" aria-label="复制 OpenCode 的 Claude 地址" disabled={!provider.running} onClick={() => void copy('claude')}>{copied === 'claude' ? '已复制' : 'Claude 地址'}</button>}<button type="button" className="copy-button" aria-label={`复制 ${provider.name} 健康检查地址`} title={provider.health_url} disabled={!provider.running} onClick={() => void copy('health')}><Activity size={12}/>{copied === 'health' ? '已复制' : '检测地址'}</button></div>
     </div>
     {copyError && <p className="card-error" role="alert">{copyError}</p>}
   </article>;
@@ -82,6 +82,7 @@ export default function App() {
     try {
       const snapshot = await call<Snapshot>('snapshot'); accept(snapshot);
       setLogs(await call<LogEntry[]>('logs')); setFatal('');
+      accept(await call<Snapshot>('health'));
     } catch (error) { setFatal(String(error)); }
   }, [accept]);
   useEffect(() => { void refresh(); const timer = setInterval(() => void refresh(), 2500); return () => clearInterval(timer); }, [refresh]);
@@ -115,7 +116,7 @@ export default function App() {
         <div className="quiet-note"><LockKeyhole size={13}/><span>模型由 B 机器选择，密码仅对所在提供方生效，本次会话保存。</span></div>
         <section className="activity-panel"><div className="panel-heading"><h2><Activity size={15}/>最近活动</h2><button type="button" onClick={() => setPage('logs')}>全部日志<ChevronRight size={14}/></button></div><LogRows entries={logs} compact/></section>
       </> : <section className="logs-panel"><div className="log-toolbar"><div className="filter-tabs">{(['', 'codex', 'claude', 'opencode'] as const).map(id => <button type="button" key={id || 'all'} className={filter === id ? 'selected' : ''} onClick={() => setFilter(id)}>{id ? labels[id] : '全部'}</button>)}</div><button type="button" className="folder-button" onClick={() => void call('open_logs').catch(error => setFatal(String(error)))}><FolderOpen size={14}/>打开日志目录<ArrowUpRight size={12}/></button></div><LogRows entries={filter ? logs.filter(log => log.provider === filter) : logs}/><div className="log-privacy"><LockKeyhole size={12}/>只记录运行状态，不记录对话内容或密钥。日志自动轮转。</div></section>}
-      <footer><span><span className="footer-dot"/>本机地址 <code>{state?.ip || '…'}</code></span><span>Model API Proxy <span className="footer-version">v0.5.0</span></span></footer>
+      <footer><span><span className="footer-dot"/>本机地址 <code>{state?.ip || '…'}</code></span><span>Model API Proxy <span className="footer-version">v0.5.1</span></span></footer>
     </main>
   </div>;
 }

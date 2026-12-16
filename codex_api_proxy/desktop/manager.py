@@ -5,6 +5,9 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
 
 from . import NATIVE_CLAUDE
 from .bindings import local_address
@@ -46,9 +49,16 @@ class ProviderManager:
         self.controllers = {key: controller_factory(environment=self.environment, event_path=self.log_directory / f'{key}.jsonl') for key in PROVIDERS}
         self.passwords = {key: False for key in PROVIDERS}
         self.was_running = {key: False for key in PROVIDERS}
+        self.access_keys = {key: '' for key in PROVIDERS}
+        self.health_states = {key: {'ok': None, 'status': 'not_checked', 'message': '尚未检测'} for key in PROVIDERS}
+        self.health_jobs = {}
+        self.health_epoch = {key: 0 for key in PROVIDERS}
+        self.health_last = {key: 0 for key in PROVIDERS}
+        self.health_executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix='provider-health')
         self.log.write('app_started', message='桌面应用已启动')
 
     def snapshot(self):
+        self._collect_health()
         rows = []
         for key, item in PROVIDERS.items():
             controller = self.controllers[key]
@@ -57,9 +67,13 @@ class ProviderManager:
                 self.log.write('process_exited', provider=key, port=self.ports[key], message='代理进程意外退出')
             self.was_running[key] = running
             ready = credential_status(key, self.environment)
+            root = f'http://{self.ip}:{self.ports[key]}'
             rows.append({'id': key, 'name': item['name'], 'description': item['description'], 'port': self.ports[key],
                          'running': running, 'password_set': self.passwords[key], 'credential_ready': ready,
-                         'credential_hint': '' if ready else item['credential_hint'], 'address': f'http://{self.ip}:{self.ports[key]}'})
+                         'credential_hint': '' if ready else item['credential_hint'],
+                         'address': root if key == 'claude' else root + '/v1',
+                         'root_address': root, 'health_url': root + '/healthz',
+                         'health': self.health_states[key] if running else {'ok': None, 'status': 'stopped', 'message': '代理未启动'}})
         return {'providers': rows, 'ip': self.ip, 'log_directory': str(self.log_directory)}
 
     def save(self):
@@ -95,6 +109,10 @@ class ProviderManager:
             self.log.write('start_failed', provider=key, port=self.ports[key], message='启动失败，请检查凭据或端口占用')
             raise
         self.passwords[key] = bool(password)
+        self.access_keys[key] = password
+        self.health_epoch[key] += 1
+        self.health_last[key] = 0
+        self.health_states[key] = {'ok': None, 'status': 'not_checked', 'message': '尚未检测'}
         self.was_running[key] = True
         self.log.write('started', provider=key, port=self.ports[key], message='代理已启动，等待连接')
         return self.snapshot()
@@ -103,6 +121,8 @@ class ProviderManager:
         if key not in self.controllers:
             raise ValueError('未知提供方')
         self.controllers[key].stop()
+        self.access_keys[key] = ''
+        self.health_epoch[key] += 1
         self.was_running[key] = False
         self.log.write('stopped', provider=key, port=self.ports[key], message='代理已停止')
         return self.snapshot()
@@ -125,6 +145,45 @@ class ProviderManager:
                 continue
         return sorted(entries, key=lambda x: x.get('time', ''))[-200:]
 
+    @staticmethod
+    def _fetch_health(port, password):
+        request = Request(f'http://127.0.0.1:{port}/healthz')
+        if password:
+            request.add_header('Authorization', 'Bearer ' + password)
+        try:
+            opener = build_opener(ProxyHandler({}))
+            try:
+                response = opener.open(request, timeout=8)
+            except HTTPError as exc:
+                response = exc
+            with response:
+                result = json.loads(response.read(16384))
+            if not isinstance(result, dict) or not isinstance(result.get('ok'), bool) or not isinstance(result.get('status'), str):
+                raise ValueError('Invalid local health response')
+            return result
+        except (OSError, ValueError):
+            return {'ok': False, 'status': 'unreachable', 'message': '本地代理检测失败'}
+
+    def _collect_health(self):
+        for key, (epoch, job) in list(self.health_jobs.items()):
+            if job.done():
+                if epoch == self.health_epoch[key]:
+                    try:
+                        self.health_states[key] = job.result()
+                    except Exception:
+                        self.health_states[key] = {'ok': False, 'status': 'check_failed', 'message': '检测未能完成'}
+                del self.health_jobs[key]
+
+    def poll_health(self):
+        self._collect_health()
+        for key, controller in self.controllers.items():
+            if controller.running and key not in self.health_jobs and time.monotonic() - self.health_last[key] >= 15:
+                self.health_last[key] = time.monotonic()
+                self.health_jobs[key] = (self.health_epoch[key], self.health_executor.submit(self._fetch_health, self.ports[key], self.access_keys[key]))
+                if self.health_states[key].get('ok') is None:
+                    self.health_states[key] = {'ok': None, 'status': 'checking', 'message': '正在检测上游'}
+        return self.snapshot()
+
     def dispatch(self, action, payload):
         if not isinstance(payload, dict):
             raise ValueError('无效操作参数')
@@ -132,6 +191,8 @@ class ProviderManager:
             return self.snapshot()
         if action == 'logs':
             return self.logs(payload.get('provider'))
+        if action == 'health':
+            return self.poll_health()
         if action == 'configure':
             self.configure(payload.get('provider'), payload.get('port'))
             return self.snapshot()
@@ -139,11 +200,17 @@ class ProviderManager:
             return self.start(payload.get('provider'), payload.get('port'), payload.get('password', ''))
         if action == 'stop':
             return self.stop(payload.get('provider'))
-        if action == 'copy_address':
+        if action in {'copy_address', 'copy_health'}:
             key = payload.get('provider')
             if key not in PROVIDERS:
                 raise ValueError('未知提供方')
-            address = f'http://{self.ip}:{self.ports[key]}'
+            root = f'http://{self.ip}:{self.ports[key]}'
+            flavor = payload.get('format', 'default')
+            if flavor not in {'default', 'claude'} or (flavor == 'claude' and key != 'opencode'):
+                raise ValueError('未知地址格式')
+            address = root if key == 'claude' or flavor == 'claude' else root + '/v1'
+            if action == 'copy_health':
+                address = root + '/healthz'
             subprocess.run(['/usr/bin/pbcopy'], input=address, text=True, check=True, timeout=3)
             return address
         if action == 'open_logs':
@@ -156,5 +223,6 @@ class ProviderManager:
             futures = [executor.submit(controller.stop) for controller in self.controllers.values()]
             for future in futures:
                 future.result()
+        self.health_executor.shutdown(wait=True, cancel_futures=True)
         self.log.write('app_stopped', message='桌面应用已退出，代理已停止')
         self.log.close()

@@ -71,3 +71,8 @@ ProviderManager 为 Codex、Claude、OpenCode Console 各管理一个独立 Prox
 EventLog 分为应用生命周期日志与各提供方连接日志。只保存时间、事件、来源 IP、协议、端点类别和状态；不读取请求体，不存储查询、头、密码、提示词或回答。每个日志文件约 1 MB，3 个轮转备份。
 
 OpenCode 项指 Console 上游服务，不等于 OpenCode 客户端。OpenCodeAdapter 根据原生请求端点选择对应 Console 推理地址；不在 A 机器选择模型。API key 来自现有环境或 OpenCode API 凭据，当前没有 Console OAuth 适配。
+
+## 提供方健康检查（0.5.1）
+
+每个监听端口的 /healthz、/status 及 /v1 别名都经本地密码鉴权。ProviderHealth 访问本提供方的模型目录，约 6 秒总超时，15 秒缓存与并发合并，不进行模型生成。健康与进程存活分开；/health 仍只用于本地监听就绪。
+桌面通过后台线程访问自己拥有的监听端口，结果按启停代次匹配，防止旧检查覆盖重启后的状态；轮询不占用管理 IPC，不写连接日志。复制地址由提供方协议决定，检测地址始终基于根地址。

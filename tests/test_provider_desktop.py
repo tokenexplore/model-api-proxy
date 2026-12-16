@@ -6,6 +6,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -55,6 +57,47 @@ class ProviderManagerTests(unittest.TestCase):
         self.manager.start('codex', 18901)
         with self.assertRaisesRegex(ValueError, '先停止'):
             self.manager.configure('codex', 18903)
+
+    def test_copied_urls_are_ready_for_clients_and_health(self):
+        rows={row['id']:row for row in self.manager.snapshot()['providers']}
+        self.assertTrue(rows['codex']['address'].endswith(':8766/v1'))
+        self.assertTrue(rows['claude']['address'].endswith(':8767'))
+        self.assertTrue(rows['opencode']['address'].endswith(':8768/v1'))
+        self.assertTrue(rows['codex']['health_url'].endswith(':8766/healthz'))
+        with patch('codex_api_proxy.desktop.manager.subprocess.run') as copy:
+            self.manager.dispatch('copy_address',{'provider':'codex'})
+            self.assertTrue(copy.call_args.kwargs['input'].endswith(':8766/v1'))
+            self.manager.dispatch('copy_address',{'provider':'opencode','format':'claude'})
+            self.assertTrue(copy.call_args.kwargs['input'].endswith(':8768'))
+            self.manager.dispatch('copy_health',{'provider':'claude'})
+            self.assertTrue(copy.call_args.kwargs['input'].endswith(':8767/healthz'))
+
+    def test_background_health_poll_is_nonblocking_and_keeps_password_private(self):
+        self.manager.start('codex',18901,'never-show-health-key')
+        release=threading.Event()
+        def check(*args):
+            release.wait(timeout=2)
+            return {'ok':True,'status':'healthy','message':'上游连通'}
+        with patch.object(self.manager,'_fetch_health',side_effect=check) as fetch:
+            try:
+                started=time.monotonic()
+                result=self.manager.poll_health()
+                self.assertLess(time.monotonic()-started,.5)
+                self.assertEqual(result['providers'][0]['health']['status'],'checking')
+                release.set()
+                deadline=time.monotonic()+2
+                while time.monotonic()<deadline:
+                    snapshot=self.manager.snapshot()
+                    row=next(row for row in snapshot['providers'] if row['id']=='codex')
+                    if row['health']['ok'] is True:
+                        break
+                    time.sleep(.01)
+                self.assertTrue(row['health']['ok'])
+                self.assertNotIn('never-show-health-key',json.dumps(snapshot))
+                self.manager.poll_health()
+                self.assertEqual(fetch.call_count,1)
+            finally:
+                release.set()
 
     def test_logs_have_lifecycle_without_passwords(self):
         self.manager.start('codex', 18901, 'never-log-password')

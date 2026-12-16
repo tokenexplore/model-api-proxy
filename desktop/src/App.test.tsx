@@ -10,9 +10,9 @@ vi.mock('./api', () => ({ call, isPreview: false }));
 let state: Snapshot;
 beforeEach(() => {
   state = { ip: '192.168.1.10', log_directory: '/logs', providers: [
-    {id:'codex',name:'Codex',description:'复用本机 Codex 登录',port:8766,running:false,password_set:false,credential_ready:true,credential_hint:'',address:'http://192.168.1.10:8766'},
+    {id:'codex',name:'Codex',description:'复用本机 Codex 登录',port:8766,running:false,password_set:false,credential_ready:true,credential_hint:'',address:'http://192.168.1.10:8766/v1'},
     {id:'claude',name:'Claude',description:'Anthropic 原生协议',port:8767,running:false,password_set:false,credential_ready:false,credential_hint:'需要本机已有 ANTHROPIC_API_KEY',address:'http://192.168.1.10:8767'},
-    {id:'opencode',name:'OpenCode',description:'OpenCode Console 模型服务',port:8768,running:false,password_set:false,credential_ready:false,credential_hint:'需要已有 OpenCode Console API Key',address:'http://192.168.1.10:8768'},
+    {id:'opencode',name:'OpenCode',description:'OpenCode Console 模型服务',port:8768,running:false,password_set:false,credential_ready:false,credential_hint:'需要已有 OpenCode Console API Key',address:'http://192.168.1.10:8768/v1'},
   ]};
   call.mockReset();
   call.mockImplementation(async (action, payload) => {
@@ -82,5 +82,21 @@ describe('provider desktop', () => {
     await userEvent.click(screen.getByRole('button',{name:'Claude'}));
     expect(screen.queryByText(/192.168.1.2/)).not.toBeInTheDocument();
     expect(screen.getByText(/192.168.1.3/)).toBeInTheDocument();
+  });
+
+  it('distinguishes running from upstream failure and copies client-specific URLs', async () => {
+    state.providers[0].running=true;
+    state.providers[0].health={ok:false,status:'auth_error',message:'上游凭据失效或无访问权限'};
+    state.providers[2].running=true;
+    await openApp();
+    expect(screen.getByRole('switch',{name:'Codex 代理'})).toBeChecked();
+    expect(screen.getByText('上游凭据失效或无访问权限')).toBeVisible();
+    expect(screen.getByText('http://192.168.1.10:8766/v1')).toBeVisible();
+    await userEvent.click(screen.getByRole('button',{name:'复制 Codex 地址'}));
+    expect(call).toHaveBeenCalledWith('copy_address',{provider:'codex'});
+    await userEvent.click(screen.getByRole('button',{name:'复制 Codex 健康检查地址'}));
+    expect(call).toHaveBeenCalledWith('copy_health',{provider:'codex'});
+    await userEvent.click(screen.getByRole('button',{name:'复制 OpenCode 的 Claude 地址'}));
+    expect(call).toHaveBeenCalledWith('copy_address',{provider:'opencode',format:'claude'});
   });
 });

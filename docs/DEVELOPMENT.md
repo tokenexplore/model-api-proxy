@@ -1,4 +1,4 @@
-# 开发、构建与安装（0.5.0）
+# 开发、构建与安装（0.5.1）
 
 桌面采用 Tauri 2 + React 18 + TypeScript + Tailwind CSS，与 CC Switch 的主要桌面技术相同。Rust 管理内置 Python 协议引擎，管理命令通过私有 stdin/stdout 管道传递，不开放管理 HTTP 端口。
 
@@ -49,7 +49,7 @@ npm --prefix desktop test
 npm --prefix desktop run build
 ```
 
-Python 测试包括实际监听端口、不同提供方的密码隔离、管理管道 EOF 后清理、模型原样转发与日志隐私。前端测试包括提供方控件、密码隔离、端口冲突、失败重试和日志筛选。
+Python 测试包括实际监听端口、不同提供方的密码隔离、上游健康检测与缓存、管理管道 EOF 后清理、模型原样转发与日志隐私。前端测试包括提供方控件、密码隔离、端口冲突、失败重试和日志筛选。
 
 可选浏览器验收需要本机 Chrome 与 Playwright。先启动上述显式预览，再执行：
 

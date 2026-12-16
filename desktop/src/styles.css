@@ -124,3 +124,8 @@ footer code { font-family: 'SFMono-Regular', 'Menlo', monospace; margin-left: 3p
 .log-table-head { color: #7c8b6d; font-size: 10px; }
 .log-row { min-height: 36px; }
 .log-row time { color: #829172; font-size: 10px; }
+.upstream-status { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; }
+.upstream-status.good { color: #537b45; }
+.upstream-status.bad { color: #b5765d; }
+.upstream-status.pending { color: #8f9c80; }
+@media (max-width: 950px) { .provider-foot { flex-wrap: wrap; padding-top: 7px; padding-bottom: 7px; } .endpoint { flex-wrap: wrap; } }

@@ -47,7 +47,7 @@ class ConnectionLogMiddleware:
 
     async def __call__(self, scope, receive, send):
         kind = scope['type']
-        if kind not in {'http', 'websocket'} or scope.get('path') in {'/health', '/ready', '/metrics'}:
+        if kind not in {'http', 'websocket'} or scope.get('path') in {'/health', '/ready', '/metrics', '/healthz', '/status', '/v1/healthz', '/v1/status'}:
             return await self.app(scope, receive, send)
         started = time.monotonic()
         info = {'provider': self.provider, 'port': self.port, 'protocol': kind,

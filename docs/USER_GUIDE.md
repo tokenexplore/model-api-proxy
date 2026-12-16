@@ -1,4 +1,4 @@
-# 使用指南（0.5.0）
+# 使用指南（0.5.1）
 
 运行代理的 Mac 称为 **A 机器**，使用 Codex、Claude Code、OpenCode 等客户端的电脑称为 **B 机器**，也可以同机使用。
 
@@ -11,7 +11,8 @@
 | 端口 | B 机器通过这个端口连接该提供方，默认 8766 / 8767 / 8768 |
 | 独立密码 | 可选；只对当前提供方生效，其他提供方可设置不同密码 |
 | 启停开关 | 只控制当前提供方 |
-| 复制地址 | 启动后复制供 B 机器使用的地址 |
+| 复制地址 | 直接复制对应客户端的 Base URL；Codex 带 /v1，Claude 使用根地址 |
+| 检测地址 | 复制当前提供方同端口的 /healthz 接口 |
 
 **A 机器不选择模型。** 同一提供方端口可以处理不同模型，B 机器自行选择账号支持的模型。
 
@@ -42,19 +43,55 @@ Claude 当前不读取 Pro/Max OAuth 或钥匙串；OpenCode 当前读取 API ke
 
 旧 `preferences.json` 保留。上游凭据不被重写，旧密码本来就不落盘。
 
-## B 机器：检查网络
+## B 机器：健康检查与最终地址
 
-先在 A 机器启动提供方，再将复制的地址替换到以下命令：
+默认端口对应以下配置；实际以应用显示与复制的地址为准：
+
+| 提供方 / 使用客户端 | 可直接填写的 Base URL | 健康检查 |
+|---|---|---|
+| Codex / CC Switch 的 Codex 项 | `http://A机器IP:8766/v1` | `http://A机器IP:8766/healthz` |
+| Claude / CC Switch 的 Claude 项 | `http://A机器IP:8767` | `http://A机器IP:8767/healthz` |
+| OpenCode Console / OpenAI、Responses 或 OpenCode 客户端 | `http://A机器IP:8768/v1` | `http://A机器IP:8768/healthz` |
+| OpenCode Console / Claude Code | `http://A机器IP:8768` | 同上 |
+
+每项的 API Key 都填写 **A 上该提供方的独立密码**。未设置密码但客户端强制要求时填 `unused`。模型在 B 机器选择。
+按钮已经按这些规则复制，无需再手工追加 /v1。OpenCode 额外提供“Claude 地址”按钮。
+
+### 三种检查的区别
+
+- `/health`：只检查本地代理进程；不检查上游。启动检测使用此接口。
+- `/ready`：只检查本地凭据是否存在；不验证网络或凭据有效性。
+- **`/healthz` 或 `/status`**：实际请求该提供方的模型目录，验证连接和目录访问，不生成模型回答。
+
+`/v1/healthz`、`/v1/status` 也可使用。健康接口与当前提供方使用同一端口和密码，支持 Authorization Bearer 或 x-api-key，不接受 URL 中的密码。
 
 ```sh
-curl --connect-timeout 3 http://192.168.1.10:8766/health
-curl --connect-timeout 3 http://192.168.1.10:8766/v1/models \
-  -H 'Authorization: Bearer codex-proxy-password'
+curl --connect-timeout 3 --max-time 10   http://192.168.1.10:8766/healthz   -H 'Authorization: Bearer codex-proxy-password'
 ```
 
-health 不调用模型，只证明进程可访问；models 查询上游目录，不产生模型生成。未设密码时可以省略鉴权头。也接受 `x-api-key`。
-同机可使用 `127.0.0.1`；B 机器的 `127.0.0.1` 指向 B 自己。
-服务监听 A 的所有 IPv4 接口。B 能直接访问端口时，无需 SSH 转发；无法访问时检查网络、防火墙和 A 是否休眠。
+成功返回 HTTP 200，例如：
+
+```json
+{
+  "ok": true,
+  "provider": "codex",
+  "proxy": "running",
+  "status": "healthy",
+  "upstream_reachable": true,
+  "upstream_status": 200,
+  "check": "upstream_models",
+  "cached": false,
+  "cache_ttl_seconds": 15
+}
+```
+
+结果还包含 checked_at、latency_ms 和简短 message。失败返回 HTTP 503：credentials_missing、auth_error、timeout、unreachable、rate_limited、upstream_error 或 invalid_response。`upstream_reachable: true` 只表示收到上游 HTTP 响应，不代表鉴权成功；请以 **HTTP 200 且 ok=true** 判断健康。
+本地密码错误返回 401，且不会探测上游。检查总超时约 6 秒，结果缓存 15 秒，并发轮询只触发一次检查；建议每 15–30 秒轮询。
+
+桌面对已启动的提供方每约 15 秒后台检测一次，结果显示在该行下方，检测不会阻塞启停。健康轮询不会写成连接日志，以免刷屏。
+检查证明模型目录可访问，不保证每个模型、额度和生成权限都可用。
+
+同机可使用 127.0.0.1；B 机器的 127.0.0.1 指向 B 自己。B 能直接访问 A 时无需 SSH 转发；无法访问时检查网络、防火墙和 A 是否休眠。
 
 ## CC Switch / Codex
 
