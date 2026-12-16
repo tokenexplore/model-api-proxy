@@ -15,8 +15,9 @@ class ResolvedModel:
 
 
 class ModelRouter:
-    def __init__(self, config: GatewayConfig):
+    def __init__(self, config: GatewayConfig, *, direct_models: bool = False):
         self.config = config
+        self.direct_models = direct_models
 
     def resolve(self, payload: dict, endpoint: str) -> ResolvedModel:
         name = payload.get("model")
@@ -26,7 +27,7 @@ class ModelRouter:
         if policy is not None:
             provider = self.config.providers[policy.provider]
             model = policy.model
-        elif "/" in name:
+        elif "/" in name and not self.direct_models:
             prefix, model = name.split("/", 1)
             provider = self.config.providers.get(prefix)
             if provider is None or not model:

@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, Response
 
 from . import __version__
 from codex_api_proxy.anthropic_messages import AnthropicMessageError
+from codex_api_proxy.auth import AuthError
 from codex_api_proxy.chat_completions import ChatCompletionError
 from codex_api_proxy.metrics import Metrics
 from .adapters import AdapterRegistry, ClientFactory, default_registry
@@ -22,11 +23,12 @@ from .transport import new_client
 
 
 def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = None,
-                   client_factory: ClientFactory = new_client) -> FastAPI:
+                   client_factory: ClientFactory = new_client, direct_models: bool = False,
+                   fixed_model: str | None = None) -> FastAPI:
     local_key = config.server.api_key()
     registry = registry or default_registry()
     adapters = {name: registry.build(provider, client_factory) for name, provider in config.providers.items()}
-    router = ModelRouter(config)
+    router = ModelRouter(config, direct_models=direct_models)
     metrics = Metrics()
     started_at = time.monotonic()
 
@@ -61,7 +63,8 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
     @app.get("/health")
     async def health():
         return {"ok": True, "version": __version__, "service": "model-api-proxy",
-                "uptime_seconds": round(time.monotonic() - started_at, 3)}
+                "uptime_seconds": round(time.monotonic() - started_at, 3),
+                **({"instance_id": app.state.instance_id} if hasattr(app.state, "instance_id") else {})}
 
     @app.get("/ready")
     async def ready(request: Request):
@@ -71,9 +74,25 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
         return JSONResponse(status_code=200 if ok else 503, content={"ok": ok, "providers": statuses,
                             "check": "local_credentials_only"})
 
+    @app.get("/models")
     @app.get("/v1/models")
     async def models(request: Request):
         authorize(request)
+        if fixed_model is not None:
+            return {"object": "list", "data": [{"id": fixed_model, "object": "model", "created": 0,
+                                                 "owned_by": config.default_provider or "proxy"}]}
+        if direct_models and config.default_provider:
+            request.state.request_id = uuid.uuid4().hex
+            try:
+                return await adapters[config.default_provider].models(request)
+            except AuthError as exc:
+                raise GatewayError(503, "Codex login is unavailable; sign in with Codex first", "provider_not_ready") from exc
+            except httpx.HTTPStatusError as exc:
+                raise GatewayError(exc.response.status_code, "Upstream model discovery failed", "upstream_error") from exc
+            except httpx.TimeoutException as exc:
+                raise GatewayError(504, "Model discovery timed out", "upstream_timeout") from exc
+            except (httpx.HTTPError, ValueError) as exc:
+                raise GatewayError(502, "Cannot load upstream model list", "upstream_error") from exc
         return router.catalog()
 
     @app.get("/metrics")
@@ -81,6 +100,7 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
         authorize(request)
         return metrics.snapshot()
 
+    @app.post("/{endpoint:path}")
     @app.post("/v1/{endpoint:path}")
     async def proxy(endpoint: str, request: Request) -> Response:
         authorize(request, messages=endpoint == "messages")
@@ -97,6 +117,8 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
                 raise GatewayError(400, "Invalid JSON body", "invalid_request_error") from exc
             if not isinstance(payload, dict):
                 raise GatewayError(400, "Request body must be a JSON object", "invalid_request_error")
+            if fixed_model is not None:
+                payload = {**payload, "model": fixed_model}
             resolved = router.resolve(payload, endpoint)
             response = await adapters[resolved.provider.name].handle(endpoint, resolved.payload, request)
         except httpx.TimeoutException as exc:

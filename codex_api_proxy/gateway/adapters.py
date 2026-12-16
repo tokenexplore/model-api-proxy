@@ -13,6 +13,7 @@ from codex_api_proxy.auth import AuthError, load_proxy_auth
 from codex_api_proxy import main as recovered
 from codex_api_proxy.config import Settings, upstream_client
 from codex_api_proxy.main import create_app
+from codex_api_proxy.models import list_models as codex_models
 from .config import ProviderConfig
 from .errors import ConfigError, GatewayError
 from .transport import new_client, query_params, relay_response
@@ -54,8 +55,16 @@ class ProviderAdapter:
     async def handle(self, endpoint: str, payload: dict, request: Request) -> Response:
         raise NotImplementedError
 
+    async def models(self, request: Request) -> dict:
+        raise GatewayError(400, "Model discovery is unavailable for this provider", "unsupported_endpoint")
+
 
 class OpenAIAdapter(ProviderAdapter):
+    async def models(self, request: Request) -> dict:
+        response = await self.client.get(f"{self.provider.base_url}/models", headers=self.headers(request))
+        response.raise_for_status()
+        return response.json()
+
     def headers(self, request: Request) -> dict[str, str]:
         headers = httpx.Headers(self.provider.headers)
         key = self.credential()
@@ -102,6 +111,9 @@ class CodexAdapter(ProviderAdapter):
             return True
         except (AuthError, OSError):
             return False
+
+    async def models(self, request: Request) -> dict:
+        return await codex_models(upstream_proxy=self.provider.proxy, upstream_client_instance=self.client)
 
     async def handle(self, endpoint: str, payload: dict, request: Request) -> Response:
         if endpoint == "chat/completions":
