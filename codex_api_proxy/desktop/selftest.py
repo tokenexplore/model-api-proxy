@@ -25,6 +25,7 @@ def main():
             assert row.button.instate(['disabled'])
             window.remove(window.rows[1])
             assert not row.button.instate(['disabled'])
+            assert '重复' not in row.status.get()
             window.password.set('selftest-password')
             row.toggle()
             deadline = time.monotonic() + 15

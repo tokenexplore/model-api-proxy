@@ -36,6 +36,7 @@ class MappingRow:
         self.status = tk.StringVar(value='未启动')
         self.future = None
         self.was_running = False
+        self.last_conflict = None
         self.frame = ttk.Frame(window.rows_frame, padding=(0, 10))
         self.frame.pack(fill='x')
         self.frame.columnconfigure(0, weight=1)
@@ -175,8 +176,12 @@ class ProxyWindow:
             running, busy = row.controller.running, row.future is not None
             active |= running or busy
             error = self.error_for(row)
-            if error and not running and not busy:
-                row.status.set(error)
+            if not running and not busy:
+                if error:
+                    row.status.set(error)
+                elif row.last_conflict:
+                    row.status.set('未启动')
+                row.last_conflict = error
             row.button.configure(text='停止' if running else '启动')
             row.button.state(['disabled'] if busy or (error and not running) else ['!disabled'])
             row.remove_button.state(['disabled'] if busy or running or len(self.rows) == 1 else ['!disabled'])
