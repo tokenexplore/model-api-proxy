@@ -2,7 +2,7 @@
 
 ## 目标与约束
 
-调用方指定 `model` 即可选择上游；供应商差异由适配器处理。
+桌面端选择自动或固定模型及监听端口；高级 CLI 可按 `model` 路由供应商。供应商差异由适配器处理。
 “任意模型”指可以配置任意上游模型 ID，不内置型号白名单；模型实际存在、账号权限和协议能力仍由上游决定。
 协议能力必须显式声明，不能靠替换 URL 就宣称跨协议兼容。
 
@@ -10,7 +10,10 @@
 
 ```mermaid
 flowchart LR
-    Client[调用方] --> API[统一 HTTP 入口与本地鉴权]
+    Client[调用方] --> API[HTTP / WebSocket 入口与本地鉴权]
+    API --> Native[默认供应商原生通路]
+    Native --> Transport
+    Native --> WS[双向 WebSocket]
     API --> Router[ModelRouter]
     Config[TOML 配置] --> Router
     Router --> Route[模型别名 / provider/model / 默认供应商]
@@ -36,16 +39,17 @@ flowchart LR
 `model` 始终由路由决定，策略不得覆盖；`stream` 由调用方决定，策略不得暗改流模式。
 模型级端点约束可以比供应商更窄，不能扩大供应商能力。
 
-## 初期能力矩阵
+## 能力矩阵（0.4.0）
 
 | 适配器 | Chat Completions | Responses | Messages | 其他 |
 |---|---|---|---|---|
-| openai | 原生透传 | 原生透传 | 不支持 | embeddings、images/generations、audio/speech、moderations、completions JSON 透传 |
-| anthropic | 转 Messages，含工具和图像、流与非流 | 不支持 | 原生透传 | 不支持 |
-| codex | 独立 Chat ↔ Responses 转换，含工具与 usage | 复用原生转发 | 复用恢复版本转换 | 不支持 |
+| openai | 原生透传 | 原生 HTTP/SSE/WebSocket | 不支持 | files、uploads、batches、vector_stores、音频、图像、模型与资源子路径 |
+| anthropic | 转 Messages，含工具和图像、流与非流 | 不支持 | 原生透传 | count_tokens、thinking/压缩字段、签名、usage、文件、Skills、模型 |
+| codex | Chat ↔ Responses 转换 | 原生 HTTP/SSE/WebSocket | 基础兼容转换；专属能力拒绝 | 原模型发现和认证刷新、压缩触发项、usage、原生资源子路径 |
 
-Gemini、DeepSeek、Qwen、Ollama 等可在具备 OpenAI 兼容服务时配置 `openai` 适配器；此处不声称验证了这些服务，也不内置各家的型号/地址。
-Gemini 原生协议、文件上传、多段表单、双向实时音视频、异步任务查询和通用 Responses ↔ Chat 转换留作后续独立适配器。
+原生自动模式将请求、响应与未知事件视为不透明字节，避免用字段白名单损失新能力；本地鉴权替换为供应商凭据。模型路由和固定模式仍按需解析 JSON 应用策略。上游开放哪些端点由其协议与账号决定，代理保留真实错误。
+
+Gemini、DeepSeek、Qwen、Ollama 等可在具备 OpenAI 兼容服务时配置 `openai` 适配器；尚未逐家验证。Gemini 原生协议、双向实时音视频和通用 Responses ↔ Chat 转换仍需独立适配器。原生 Claude 需要其自己的凭据；Codex 登录不能提供 Claude 签名或精确 token 语义。验收边界见 [COMPATIBILITY.md](COMPATIBILITY.md)。
 
 ## 扩展约定
 
@@ -57,8 +61,8 @@ Gemini 原生协议、文件上传、多段表单、双向实时音视频、异�
 
 桌面版使用 Python/Tkinter。每条映射只有模型、端口和启动/停止，密码对所有映射共用且只保存在会话中。
 模型名称从本机 Codex 配置、缓存和后台模型发现自动填充。桌面无需 TOML 配置。
-每个监听端口运行一个受管理代理，入口在路由前强制覆盖请求模型；客户端省略或传入其他 model 都使用绑定值。
-监听 0.0.0.0 供其他机器连接；根地址和 /v1 均可用。绑定端口的模型目录只展示该模型。
+每个监听端口运行一个受管理代理。新映射默认自动模式，保留客户端模型；固定映射在路由前覆盖 model。Claude 原生选项读取现有环境或 Claude settings.env 的 API Key，没有凭据时启动前提示。
+监听 0.0.0.0 供其他机器连接；根地址和 /v1 均可用。固定端口的模型目录只展示绑定模型，自动模式提供上游目录。
 应用内端口唯一、模型可重复；操作系统监听 socket 在父进程中预留并继承给服务，避免检查与启动之间的抢占。
 macOS 额外检查 loopback 特定地址监听，防止 wildcard 地址绑定掩盖已有服务。
 退出时只清理自己启动的映射进程。保存偏好只包含模型与端口。

@@ -128,7 +128,7 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
     @app.post("/{endpoint:path}")
     @app.post("/v1/{endpoint:path}")
     async def proxy(endpoint: str, request: Request) -> Response:
-        authorize(request, messages=endpoint == "messages" or endpoint.startswith("messages/"))
+        authorize(request, messages=True)
         incoming_id = request.headers.get("x-request-id", "")
         request.state.request_id = incoming_id if incoming_id and len(incoming_id) <= 128 and incoming_id.isascii() and incoming_id.isprintable() else uuid.uuid4().hex
         metrics.requests_total += 1

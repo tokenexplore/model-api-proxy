@@ -9,7 +9,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from codex_api_proxy.config import upstream_ssl_verify
 from .native import forward_headers
-from .transport import query_params
+from .transport import HOP_HEADERS, query_params
 
 
 async def relay_websocket(socket, adapter, fixed_model=None):
@@ -38,7 +38,14 @@ async def relay_websocket(socket, adapter, fixed_model=None):
                         auth = refreshed
                         continue
                 raise
-        await socket.accept()
+        # Codex consumes turn state, reasoning and model metadata from the handshake.
+        # The two WebSocket connections have independent protocol handshake headers.
+        connection_headers = {name.strip().lower() for name in upstream.response.headers.get('connection', '').split(',')}
+        response_headers = [(name.lower().encode('latin-1'), value.encode('latin-1'))
+                            for name, value in upstream.response.headers.raw_items()
+                            if name.lower() not in HOP_HEADERS | connection_headers
+                            and not name.lower().startswith('sec-websocket-')]
+        await socket.accept(headers=response_headers)
 
         async def client_to_upstream():
             while True:

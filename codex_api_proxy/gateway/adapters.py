@@ -115,11 +115,12 @@ class CodexAdapter(ProviderAdapter):
         return auth.upstream_base, headers, auth
 
     async def refresh_native_credentials(self, value):
-        from codex_api_proxy.config import default_upstream_headers
         if value[2].mode == "apiKey":
             return None
         auth = await recovered.refresh_proxy_auth(value[2], upstream_proxy=self.provider.proxy, upstream_client_instance=self.client)
-        return auth.upstream_base, default_upstream_headers(auth.headers), auth
+        headers = httpx.Headers(value[1])
+        headers.update(auth.headers)
+        return auth.upstream_base, dict(headers), auth
 
     """Call recovered route handlers directly, preserving incremental StreamingResponse."""
     def __init__(self, provider: ProviderConfig, client_factory: ClientFactory = new_client):

@@ -140,7 +140,7 @@ class ProxyWindow:
         ttk.Label(password_frame, text='密码（可选）').pack(side='left', padx=(0, 10))
         self.password_input = ttk.Entry(password_frame, textvariable=self.password, show='●', width=24)
         self.password_input.pack(side='left')
-        ttk.Label(main, text='密码对所有端口生效，留空则不设密码。自动复用本机 Codex 登录。', foreground='#8a8f98', font=('Helvetica Neue', 11)).pack(anchor='w', pady=(9, 0))
+        ttk.Label(main, text='密码对所有端口生效。Codex 复用登录；Claude 原生复用已有 API Key。', foreground='#8a8f98', font=('Helvetica Neue', 11)).pack(anchor='w', pady=(9, 0))
         for mapping in load_mappings(preferences) or [{'model': self.default_model, 'port': 8766}]:
             self.add(mapping)
         root.after(100, self.poll)

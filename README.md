@@ -7,17 +7,17 @@ Python 编写的极简 macOS 模型端口代理。
 ## 使用
 
 1. 打开“应用程序”中的 **Model API Proxy**。
-2. 每行选择一个模型、填写端口，点击“启动”。需要更多端口时点“添加映射”。
+2. 每行选择“自动（客户端选择模型）”或指定模型，填写端口后点击“启动”。Claude 官方协议选择“Claude 原生（客户端选择模型）”。
 3. 在其他机器的 Codex、Claude 或 API 客户端中使用该行复制的地址。
 
-可选设置一个所有端口共用的密码。模型列表和登录凭据自动读取本机 Codex；无需编辑配置文件。
+可选设置一个所有端口共用的密码。Codex 模式自动读取本机登录；Claude 原生模式读取已有 ANTHROPIC_API_KEY（环境变量或 ~/.claude/settings.json 的 env 字段）。没有 Claude 凭据时会明确提示，Codex 登录不能替代 Claude 凭据。无需编辑代理配置文件。
 应用会记住模型与端口，密码只保存在本次会话内。
 
-**端口不能重复，模型可以重复。** 每个端口强制使用它绑定的模型，忽略客户端传入的模型名，也允许客户端省略模型名。
+**端口不能重复，模型可以重复。** 自动模式保留客户端的模型选择和原生请求；选择具体模型时才固定该端口的模型。原有固定映射会保留，不自动改变。
 应用内重复端口会即时提示；其他程序占用的端口会阻止启动。每条映射可单独停止，退出应用会停止全部映射。
 
 服务监听本机所有 IPv4 接口，其他机器通过本机 IP 和对应端口访问。支持根地址和 `/v1` 地址的 Chat Completions、Responses、Messages 请求。
-实际可用模型由本机登录账号决定；不同供应商的高级接入仍由通用网关支持。
+原生 Codex / Claude 通路保留未知扩展字段、请求头、流事件和上游 usage，支持压缩接口、token 计数接口及资源操作；Responses 另支持 WebSocket。实际能力受上游接口和账号权限约束。详见 [协议兼容性与验收范围](docs/COMPATIBILITY.md)。
 
 ## 文档入口
 
@@ -28,7 +28,7 @@ Python 编写的极简 macOS 模型端口代理。
 
 ## 源码与构建
 
-桌面代码位于 `codex_api_proxy/desktop/`，全部使用 Python：`app.py` 是窗口、`controller.py` 管理服务进程、`server.py` 创建固定模型的代理、`bindings.py` 检测端口冲突。
+桌面代码位于 `codex_api_proxy/desktop/`，全部使用 Python：`app.py` 是窗口、`controller.py` 管理服务进程、`server.py` 创建自动或固定模型的原生代理、`bindings.py` 检测端口冲突。
 
 ```sh
 .venv/bin/python -m codex_api_proxy.desktop.app

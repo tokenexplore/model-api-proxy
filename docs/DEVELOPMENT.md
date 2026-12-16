@@ -35,7 +35,7 @@ python3 scripts/verify_recovery.py
 ```
 
 pytest 包含 localhost 监听测试。窗口自检使用临时偏好和模拟模型名，不请求真实模型生成；需要 macOS 图形会话。
-smoke 使用临时模拟上游，不需要真实 API key。恢复校验确认原始 11 个模块保持原样。
+smoke 使用临时模拟上游，不需要真实 API key。恢复校验确认原始 11 个模块保持原样。真实客户端、可选真实账号和压缩探针见 [COMPATIBILITY.md](COMPATIBILITY.md)。
 
 ## 构建与验证安装包
 
@@ -63,7 +63,7 @@ codesign --verify --deep --strict '/Applications/Model API Proxy.app'
 |---|---|
 | `codex_api_proxy/desktop/app.py` | 窗口和映射操作 |
 | `codex_api_proxy/desktop/controller.py` | 端口占用检查、继承监听 socket、服务启停 |
-| `codex_api_proxy/desktop/server.py` | 固定模型的代理入口 |
+| `codex_api_proxy/desktop/server.py` | 自动/固定模型与原生供应商入口 |
 | `codex_api_proxy/desktop/bindings.py` | 重复端口检查、模型发现和本机地址 |
 | `codex_api_proxy/gateway/` | 协议适配、请求路由和 HTTP 转发 |
 | `desktop/build.py` | .app 打包 |

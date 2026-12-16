@@ -100,6 +100,14 @@ class SimpleProxyTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DesktopProcessTests(unittest.TestCase):
+    def test_native_claude_requires_its_own_credential(self):
+        from codex_api_proxy.desktop import NATIVE_CLAUDE
+        controller = ProxyController(environment={})
+        with patch.object(Path, "read_text", side_effect=FileNotFoundError):
+            with self.assertRaisesRegex(RuntimeError, "ANTHROPIC_API_KEY"):
+                controller.start(8766, model=NATIVE_CLAUDE)
+        self.assertFalse(controller.running)
+
     def test_two_ports_run_independently_and_reject_duplicate_listener(self):
         from concurrent.futures import ThreadPoolExecutor
         reservations = [socket.socket(), socket.socket()]

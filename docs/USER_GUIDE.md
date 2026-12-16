@@ -5,16 +5,24 @@
 ## 1. A 机器：启动模型端口映射
 
 1. 打开“应用程序”里的 **Model API Proxy**。本机已安装在 `/Applications/Model API Proxy.app`。
-2. 在一行中选择模型，填写端口，例如 `8766`，点击“启动”。
+2. 默认选择“自动（客户端选择模型）”，填写端口（例如 `8766`），点击“启动”。这样 Codex 客户端保留自己的模型选择。需要固定模型时再选择具体模型。
 3. 需要另一个模型时，点击“添加映射”，选择模型并使用另一个端口，例如 `8767`。
 4. 点击该行的“复制地址”，把地址交给 B 机器的使用者。
 
 模型从 A 机器的 Codex 配置、缓存及可用模型接口自动读取。列表暂时无法加载时，可以输入账号实际支持的模型 ID。
-A 机器需要已有可读取的 Codex 登录凭据；当前读取 `~/.codex/auth.json`，设置了 `CODEX_HOME` 则读取该目录的 `auth.json`。如果只有系统钥匙串中的登录、没有这个文件，当前版本还无法读取。
+使用 Codex 模式时，A 机器需要已有可读取的 Codex 登录凭据；当前读取 `~/.codex/auth.json`，设置了 `CODEX_HOME` 则读取该目录的 `auth.json`。如果只有系统钥匙串中的登录、没有这个文件，当前版本还无法读取。
 
 不需要编辑代理的 TOML、供应商配置或模型别名文件。后面的客户端设置都在 B 机器完成。
 
-### 端口与模型的规则
+### 自动模式、Claude 原生与固定模型
+
+- **自动（客户端选择模型）**：使用 Codex 登录，原样转发 Responses 请求、思考与工具字段、压缩请求、实际 usage 和 WebSocket 事件。客户端仍需提供模型。
+- **Claude 原生（客户端选择模型）**：原样转发 Claude Messages、count_tokens、思考签名、压缩字段、文件和 Skills 请求；需要已有 `ANTHROPIC_API_KEY`。应用会从环境或 `~/.claude/settings.json` 的 env 字段读取它，以及可选的 `ANTHROPIC_BASE_URL`。它不会冒充 Claude，也不把 Codex 登录当作 Claude 凭据。
+- **具体模型**：保留旧版端口固定功能；调用方省略或传入其他模型时都使用这个绑定。
+
+同协议上游支持的扩展由上游执行，代理不再挑选和重建字段。上游不支持或账号无权限时，保留真实错误，不制造结果。
+
+### 固定模型端口示例
 
 以下只是示意，模型 A/B 要换成账号实际支持的模型：
 
@@ -25,8 +33,8 @@ A 机器需要已有可读取的 Codex 登录凭据；当前读取 `~/.codex/aut
 | 模型 A → 8768 | `http://192.168.1.10:8768` | 模型 A |
 
 - **端口不能重复，模型可以重复。** 同一模型可以提供多个端口。
-- 每个端口固定模型。客户端传入其他 `model` 或省略 `model`，代理都使用端口绑定值。
-- `/v1/models` 只返回该端口绑定的模型，不会返回其他端口的模型。
+- 选择具体模型时才固定模型；自动模式不覆盖客户端 `model`。
+- 固定端口的 `/v1/models` 只返回绑定模型；自动模式查询上游模型目录。
 - 不同机器可以使用相同端口；冲突检测针对运行代理的 A 机器。
 
 ### 可选密码
@@ -58,7 +66,7 @@ curl --connect-timeout 3 http://192.168.1.10:8766/v1/models \
 ```
 
 未设密码时可以省略 `-H`。使用 Anthropic 风格的客户端也可发送 `x-api-key: your-proxy-password`。
-`/health` 只证明进程可访问；`/v1/models` 只展示本地绑定。它们都不证明上游账号有权限或模型生成一定成功。
+`/health` 只证明进程可访问；`/v1/models` 在固定模式展示绑定，在自动模式查询上游目录。它们都不证明上游账号有权限或模型生成一定成功。
 
 ## 3. CC Switch / Codex 连接
 
@@ -71,11 +79,11 @@ curl --connect-timeout 3 http://192.168.1.10:8766/v1/models \
 | 名称 | A 机器 · 8766 |
 | API 地址 / Base URL | `http://192.168.1.10:8766/v1` |
 | API Key | A 上设置的代理密码；未设密码填 `unused` |
-| 模型 | A 上这条映射的模型 ID |
+| 模型 | 自动模式填账号支持的模型；固定模式填该行模型 ID |
 | 接口格式（如有此项） | Responses |
 
-切换到这个供应商后，重新启动或新建一个 Codex 会话。要切换模型，可以在 CC Switch 中为另一个端口建立另一项供应商，例如 8767。
-服务端的模型绑定始终优先，即便客户端保留旧模型名，也会按所连接端口转发。
+切换到这个供应商后，重新启动或新建一个 Codex 会话。自动模式可在客户端切换模型；固定模式可在 CC Switch 中为另一个端口建立另一项供应商，例如 8767。
+具体模型端口以绑定为准；自动端口保留客户端模型选择。
 
 CC Switch 负责写入客户端配置，不负责建立网络通道。只要 B 能直接访问 A 的代理端口，就不需要 SSH 转发；可先运行上一节的 health 检查。
 
@@ -95,15 +103,15 @@ codex \
 ```
 
 替换三处内容：密码、A 机器的 IP/端口、`your-bound-model`（该行显示的实际模型 ID）。未设密码时将变量值设为 `unused` 即可。
-Codex 自己仍可能要求一个模型名；填写绑定模型最直观，实际转发仍以端口绑定为准。切换端口即可切换实际模型。
+Codex 自己仍可能要求一个模型名；填写绑定模型最直观，自动模式使用这个模型名；具体模型端口则以绑定为准。
 
 需要持久保存时，可参考 [Codex 配置示例](../examples/clients/codex.toml)，把对应字段合并到 B 机器用户级 `~/.codex/config.toml`；请保留已有的其他设置。不要把服务商和认证配置写进项目级 `.codex/config.toml`。
 
-参数依据：[Codex 官方高级配置](https://developers.openai.com/codex/config-advanced/)。客户端侧配置方式经过文档核对，当前项目仍未完成真实 Codex 客户端的全链路验收。
+参数依据：[Codex 官方高级配置](https://developers.openai.com/codex/config-advanced/)。客户端侧配置方式经过文档核对，已完成真实 Codex CLI 经代理访问真实上游的一次最小生成；这不等于每项客户端功能都经过真实上游验收，详见兼容性记录。
 
 ## 4. Claude Code 连接
 
-Claude Code 的地址使用 **复制的根地址，不加 `/v1`**。在 B 机器准备一个终端执行：
+要保留 Claude 官方协议的思考、压缩和 token 统计，先在 A 机器选择“Claude 原生（客户端选择模型）”并启动，确认该账户有可用 Claude API 凭据。Claude Code 的地址使用 **复制的根地址，不加 `/v1`**。在 B 机器准备一个终端执行：
 
 ```sh
 export ANTHROPIC_BASE_URL='http://192.168.1.10:8766'
@@ -117,7 +125,7 @@ claude
 需要长期保存时，可将 [Claude Code 配置示例](../examples/clients/claude-settings.json) 的 `env` 字段合并到 B 机器的用户级 `~/.claude/settings.json`，保留其他设置。
 这里仅切换 API 目的地址和访问凭据，不更改 Claude Code 自身的文件操作权限。
 
-连接变量依据：[Claude Code 官方网关连接说明](https://code.claude.com/docs/en/llm-gateway-connect)。本项目将 Messages 转换为 Codex Responses，属于兼容通路；工具、思考、压缩、token 统计等扩展不保证完整兼容，也未完成真实 Claude Code 全流程验收。
+连接变量依据：[Claude Code 官方网关连接说明](https://code.claude.com/docs/en/llm-gateway-connect)。Claude 原生模式不转换这些协议数据，直接保留上游结果。若选择 Codex 具体模型，则仍是跨协议兼容通路：可以转换基础 Messages，但 Claude 专属思考、压缩请求会明确拒绝，不能宣称等同原生 Claude。真实客户端与模拟上游、真实上游的不同测试范围见 [兼容性记录](COMPATIBILITY.md)。
 
 ## 5. 其他 API 客户端
 
@@ -128,7 +136,7 @@ claude
 | Anthropic Messages | `http://A机器IP:端口` | Token 或 API Key = 代理密码 | `/v1/messages` |
 
 注意客户端是否自动拼接 `/v1`，避免出现 `/v1/v1/messages`。
-以下请求会实际调用模型，可能消耗账号额度；示例不填写 model，用来验证端口绑定：
+以下请求会实际调用模型，可能消耗账号额度；下面示例对应具体模型端口，不填写 model 来验证固定绑定；自动模式请在 JSON 中提供账号支持的 model：
 
 ```sh
 curl -sS http://192.168.1.10:8766/v1/chat/completions \

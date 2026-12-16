@@ -12,6 +12,20 @@ from codex_api_proxy.gateway.config import GatewayConfig
 
 
 class NativeProxyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_claude_file_password_accepts_sdk_api_key_header(self):
+        import os
+        with patch.dict(os.environ, {'ANTHROPIC_API_KEY': 'real-upstream-key'}):
+            app = create_simple_app(provider='anthropic', password='local-password', client_factory=self.factory)
+            async with app.router.lifespan_context(app):
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://proxy') as client:
+                    denied = await client.post('/v1/files', content=b'file')
+                    self.assertEqual(denied.status_code, 401)
+                    self.assertFalse(self.seen)
+                    response = await client.post('/v1/files', content=b'file', headers={'x-api-key': 'local-password', 'content-type': 'multipart/form-data; boundary=test'})
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(self.seen[-1].headers['x-api-key'], 'real-upstream-key')
+                    self.assertNotIn('local-password', str(self.seen[-1].headers))
+
     async def test_desktop_claude_native_mode_uses_claude_credential(self):
         import os
         with patch.dict(os.environ, {'ANTHROPIC_API_KEY':'native-api-key','ANTHROPIC_BASE_URL':'https://claude.test'}):
@@ -71,6 +85,14 @@ class NativeProxyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code,200)
         self.assertEqual(self.seen[-1].content,compressed)
         self.assertEqual(self.seen[-1].headers['content-encoding'],'zstd')
+
+    async def test_compaction_trigger_and_compaction_stream_are_opaque(self):
+        body = b'{"model":"client-choice","input":[{"type":"compaction_trigger"}],"stream":true,"store":false}'
+        stream = b'event: response.compaction.compacting\ndata: {"type":"response.compaction.compacting"}\n\nevent: response.completed\ndata: {"type":"response.completed","response":{"output":[{"type":"compaction","encrypted_content":"opaque-checkpoint"}],"usage":{"input_tokens":71,"output_tokens":12}}}\n\n'
+        self.response = lambda r: httpx.Response(200, content=stream, headers={'content-type':'text/event-stream'})
+        response = await self.client.post('/v1/responses', content=body, headers={'content-type':'application/json'})
+        self.assertEqual(self.seen[-1].content, body)
+        self.assertEqual(response.content, stream)
 
     async def test_unknown_reasoning_tool_and_usage_events_remain_intact(self):
         body = b'event: response.reasoning_summary_text.delta\r\ndata:{"type":"response.reasoning_summary_text.delta","delta":"thinking","future":true}\r\n\ndata: {"type":"response.completed","response":{"usage":{"input_tokens":123,"output_tokens_details":{"reasoning_tokens":19}},"output":[{"type":"future_tool","opaque":"secret-signature"}]}}\n\n'

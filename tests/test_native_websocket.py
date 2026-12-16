@@ -22,7 +22,11 @@ class NativeWebSocketTests(unittest.TestCase):
             for frame in connection:
                 self.frames.append(frame)
                 connection.send(frame)
-        self.server = serve(echo, '127.0.0.1', 0)
+        def handshake(connection, request, response):
+            response.headers['x-codex-turn-state'] = 'opaque-turn-state'
+            response.headers['x-reasoning-included'] = 'true'
+            return response
+        self.server = serve(echo, '127.0.0.1', 0, process_response=handshake)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         port = self.server.socket.getsockname()[1]
@@ -42,6 +46,10 @@ class NativeWebSocketTests(unittest.TestCase):
         second = '{"type":"response.create","stream_id":"two","previous_response_id":"resp_parent","input":[]}'
         with TestClient(app) as client:
             with client.websocket_connect('/v1/responses?custom=1&api_key=must-not-leak', headers={'authorization':'Bearer local-key','OpenAI-Beta':'responses_websockets=2026-02-06','x-session-id':'session'}) as socket:
+                handshake_headers = dict(socket.extra_headers)
+                self.assertEqual(handshake_headers.get(b'x-codex-turn-state'), b'opaque-turn-state')
+                self.assertEqual(handshake_headers.get(b'x-reasoning-included'), b'true')
+                self.assertNotIn(b'sec-websocket-accept', handshake_headers)
                 for message in [first, second]:
                     socket.send_text(message)
                     self.assertEqual(socket.receive_text(),message)
