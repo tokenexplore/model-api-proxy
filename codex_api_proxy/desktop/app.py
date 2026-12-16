@@ -8,6 +8,7 @@ from tkinter import ttk
 
 from .bindings import binding_conflict, cached_models, discover_models, local_address
 from .controller import ProxyController, validate_port
+from . import AUTO_MODEL, NATIVE_CLAUDE
 
 PREFERENCES = Path.home() / 'Library/Application Support/Model API Proxy/preferences.json'
 
@@ -107,7 +108,8 @@ class ProxyWindow:
         self.closing, self.close_future = False, None
         self.rows = []
         self.password = tk.StringVar()
-        self.default_model, self.models = cached_models()
+        _, models = cached_models()
+        self.default_model, self.models = AUTO_MODEL, [AUTO_MODEL, NATIVE_CLAUDE, *models]
         self.ip = local_address()
         self.discovery = self.executor.submit(discover_models) if discovery else None
         root.title('Model API Proxy')
@@ -118,7 +120,7 @@ class ProxyWindow:
         main = ttk.Frame(root, padding=(25, 23))
         main.pack(fill='both', expand=True)
         ttk.Label(main, text='模型端口映射', font=('Helvetica Neue', 22, 'bold')).pack(anchor='w')
-        ttk.Label(main, text='不同端口，不同模型。客户端只需连接对应地址。', foreground='#667085').pack(anchor='w', pady=(5, 18))
+        ttk.Label(main, text='自动模式保留客户端选模，也可为端口指定模型。', foreground='#667085').pack(anchor='w', pady=(5, 18))
         ttk.Label(main, text='模型                                               端口').pack(anchor='w')
         area = ttk.Frame(main)
         area.pack(fill='both', expand=True)

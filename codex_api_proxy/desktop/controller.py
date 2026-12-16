@@ -14,6 +14,8 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 import uuid
 
+from . import AUTO_MODEL, NATIVE_CLAUDE
+
 
 def validate_port(value: str | int) -> int:
     if isinstance(value, bool) or not str(value).isascii() or not str(value).isdigit():
@@ -46,6 +48,21 @@ class ProxyController:
         if not isinstance(model, str) or not model.strip():
             raise ValueError("请选择要绑定的模型")
         model = model.strip()
+        provider = "anthropic" if model == NATIVE_CLAUDE else "codex"
+        if model == AUTO_MODEL:
+            model = "*"
+        if provider == "anthropic":
+            model = "*"
+            # Finder apps may not inherit shell exports; reuse explicit Claude settings.
+            try:
+                settings = json.loads((Path.home() / ".claude/settings.json").read_text()).get("env", {})
+                for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"):
+                    if not self.environment.get(key) and isinstance(settings.get(key), str):
+                        self.environment[key] = settings[key]
+            except (OSError, ValueError, AttributeError):
+                pass
+            if not self.environment.get("ANTHROPIC_API_KEY"):
+                raise RuntimeError("Claude 原生通路需要可用的 ANTHROPIC_API_KEY；Codex 登录不能替代 Claude 凭据")
         with self._lock:
             if self.running:
                 raise RuntimeError("代理已经启动")
@@ -80,7 +97,7 @@ class ProxyController:
             try:
                 self.process = subprocess.Popen(
                     [sys.executable, "-m", "codex_api_proxy.desktop.server", "--port", str(port),
-                     "--model", model, "--listen-fd", str(listener.fileno())],
+                     "--model", model, "--provider", provider, "--listen-fd", str(listener.fileno())],
                     env=env, stdin=subprocess.DEVNULL, stdout=self._log, stderr=self._log,
                     pass_fds=(listener.fileno(),),
                 )

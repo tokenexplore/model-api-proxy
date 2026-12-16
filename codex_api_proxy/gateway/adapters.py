@@ -17,11 +17,26 @@ from codex_api_proxy.models import list_models as codex_models
 from .config import ProviderConfig
 from .errors import ConfigError, GatewayError
 from .transport import new_client, query_params, relay_response
+from .native import forward_native
 
 ClientFactory = Callable[[ProviderConfig], httpx.AsyncClient]
 
 
 class ProviderAdapter:
+    native_roots: tuple[str, ...] = ()
+
+    def supports_native(self, endpoint):
+        return any(endpoint == root or endpoint.startswith(root + "/") for root in self.native_roots)
+
+    async def native_credentials(self, request):
+        return self.provider.base_url, self.headers(request), None
+
+    async def refresh_native_credentials(self, auth):
+        return None
+
+    async def native(self, endpoint, request, *, body=None):
+        return await forward_native(self, endpoint, request, body=body)
+
     def __init__(self, provider: ProviderConfig, client_factory: ClientFactory = new_client):
         self.provider = provider
         self.client_factory = client_factory
@@ -60,6 +75,7 @@ class ProviderAdapter:
 
 
 class OpenAIAdapter(ProviderAdapter):
+    native_roots = ("responses", "chat/completions", "completions", "embeddings", "images", "audio", "moderations", "files", "uploads", "batches", "vector_stores", "models")
     async def models(self, request: Request) -> dict:
         response = await self.client.get(f"{self.provider.base_url}/models", headers=self.headers(request))
         response.raise_for_status()
@@ -83,10 +99,28 @@ class OpenAIAdapter(ProviderAdapter):
         ), stream=True)
 
     async def handle(self, endpoint: str, payload: dict, request: Request) -> Response:
-        return await relay_response(await self.send(endpoint, payload, request))
+        return await self.native(endpoint, request, body=json.dumps(payload).encode())
 
 
 class CodexAdapter(ProviderAdapter):
+    native_roots = ("responses", "models", "web_search")
+
+    async def native_credentials(self, request):
+        from codex_api_proxy.config import default_upstream_headers
+        auth = await recovered.load_proxy_auth_auto_refresh(upstream_proxy=self.provider.proxy, upstream_client_instance=self.client)
+        headers = default_upstream_headers(auth.headers)
+        for key in ("User-Agent", "originator", "x-openai-internal-codex-residency"):
+            if request.headers.get(key):
+                headers[key] = request.headers[key]
+        return auth.upstream_base, headers, auth
+
+    async def refresh_native_credentials(self, value):
+        from codex_api_proxy.config import default_upstream_headers
+        if value[2].mode == "apiKey":
+            return None
+        auth = await recovered.refresh_proxy_auth(value[2], upstream_proxy=self.provider.proxy, upstream_client_instance=self.client)
+        return auth.upstream_base, default_upstream_headers(auth.headers), auth
+
     """Call recovered route handlers directly, preserving incremental StreamingResponse."""
     def __init__(self, provider: ProviderConfig, client_factory: ClientFactory = new_client):
         super().__init__(provider, client_factory)
@@ -116,6 +150,11 @@ class CodexAdapter(ProviderAdapter):
         return await codex_models(upstream_proxy=self.provider.proxy, upstream_client_instance=self.client)
 
     async def handle(self, endpoint: str, payload: dict, request: Request) -> Response:
+        if self.supports_native(endpoint):
+            return await self.native(endpoint, request, body=json.dumps(payload).encode())
+        if endpoint == "messages":
+            from .messages_compat import forward_messages
+            return await forward_messages(self, payload, request)
         if endpoint == "chat/completions":
             return await self.chat(payload, request)
         body = json.dumps(payload, ensure_ascii=False).encode()
@@ -143,6 +182,8 @@ class CodexAdapter(ProviderAdapter):
         except AuthError as exc:
             raise GatewayError(503, "Codex credentials are unavailable", "provider_not_ready") from exc
         native = auth.mode == "apiKey"
+        if native:
+            return await self.native("chat/completions", request, body=json.dumps(payload).encode())
         converted = payload if native else chat_to_codex(payload)
         if not native:
             settings = self.legacy.state.settings

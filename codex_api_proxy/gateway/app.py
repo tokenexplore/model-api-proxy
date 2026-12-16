@@ -8,6 +8,7 @@ import uuid
 
 import httpx
 from fastapi import FastAPI, Request
+from fastapi import WebSocket
 from fastapi.responses import JSONResponse, Response
 
 from . import __version__
@@ -55,6 +56,27 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
         if not hmac.compare_digest(supplied.encode(), local_key.encode()):
             raise GatewayError(401, "Unauthorized", "authentication_error")
 
+    def native_default(endpoint):
+        adapter = adapters.get(config.default_provider)
+        if adapter and adapter.supports_native(endpoint) and any(
+            endpoint == root or endpoint.startswith(root + "/") for root in adapter.provider.endpoints
+        ):
+            return adapter
+        return None
+
+    async def native_response(adapter, endpoint, request, body=None):
+        try:
+            response = await adapter.native(endpoint, request, body=body)
+        except AuthError as exc:
+            raise GatewayError(503, "Upstream credentials are unavailable", "provider_not_ready") from exc
+        except httpx.TimeoutException as exc:
+            raise GatewayError(504, "Upstream request timed out", "upstream_timeout") from exc
+        except httpx.HTTPError as exc:
+            raise GatewayError(502, "Upstream connection failed", "upstream_connection_error") from exc
+        response.headers["x-request-id"] = request.state.request_id
+        response.headers["x-model-provider"] = adapter.provider.name
+        return response
+
     @app.exception_handler(GatewayError)
     async def gateway_error(request: Request, exc: GatewayError):
         return JSONResponse(status_code=exc.status, content={"error": {"type": exc.code, "message": str(exc)}},
@@ -83,6 +105,9 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
                                                  "owned_by": config.default_provider or "proxy"}]}
         if direct_models and config.default_provider:
             request.state.request_id = uuid.uuid4().hex
+            adapter = adapters[config.default_provider]
+            if adapter.provider.adapter != "codex" or "client_version" in request.query_params:
+                return await native_response(adapter, "models", request)
             try:
                 return await adapters[config.default_provider].models(request)
             except AuthError as exc:
@@ -103,11 +128,19 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
     @app.post("/{endpoint:path}")
     @app.post("/v1/{endpoint:path}")
     async def proxy(endpoint: str, request: Request) -> Response:
-        authorize(request, messages=endpoint == "messages")
+        authorize(request, messages=endpoint == "messages" or endpoint.startswith("messages/"))
         incoming_id = request.headers.get("x-request-id", "")
         request.state.request_id = incoming_id if incoming_id and len(incoming_id) <= 128 and incoming_id.isascii() and incoming_id.isprintable() else uuid.uuid4().hex
         metrics.requests_total += 1
         try:
+            native = native_default(endpoint)
+            if native and (direct_models or not config.models) and (fixed_model is None or not request.headers.get("content-type", "").startswith("application/json")):
+                response = await native_response(native, endpoint, request)
+                if response.status_code >= 400:
+                    metrics.record_error(response.status_code)
+                else:
+                    metrics.record_success()
+                return response
             content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
             if content_type != "application/json":
                 raise GatewayError(415, "This gateway accepts application/json requests", "unsupported_media_type")
@@ -119,7 +152,11 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
                 raise GatewayError(400, "Request body must be a JSON object", "invalid_request_error")
             if fixed_model is not None:
                 payload = {**payload, "model": fixed_model}
-            resolved = router.resolve(payload, endpoint)
+            route_endpoint = endpoint
+            if native:
+                route_endpoint = next((root for root in sorted(native.provider.endpoints, key=len, reverse=True)
+                                       if endpoint == root or endpoint.startswith(root + "/")), endpoint)
+            resolved = router.resolve(payload, route_endpoint)
             response = await adapters[resolved.provider.name].handle(endpoint, resolved.payload, request)
         except httpx.TimeoutException as exc:
             metrics.record_error(504)
@@ -140,5 +177,46 @@ def create_gateway(config: GatewayConfig, *, registry: AdapterRegistry | None = 
         response.headers["x-request-id"] = request.state.request_id
         response.headers["x-model-provider"] = resolved.provider.name
         return response
+
+    @app.api_route("/{endpoint:path}", methods=["GET", "DELETE", "PUT", "PATCH"])
+    @app.api_route("/v1/{endpoint:path}", methods=["GET", "DELETE", "PUT", "PATCH"])
+    async def native_resource(endpoint: str, request: Request):
+        authorize(request, messages=True)
+        request.state.request_id = uuid.uuid4().hex
+        adapter = native_default(endpoint)
+        if adapter is None:
+            raise GatewayError(404, "Endpoint is unavailable for this upstream", "unsupported_endpoint")
+        return await native_response(adapter, endpoint, request)
+
+    @app.websocket("/responses")
+    @app.websocket("/v1/responses")
+    async def responses_socket(socket: WebSocket):
+        from .websocket import relay_websocket
+        try:
+            authorize(socket, messages=True)
+        except GatewayError:
+            await socket.close(code=1008)
+            return
+        socket.state.request_id = uuid.uuid4().hex
+        adapter = native_default("responses")
+        if adapter is None:
+            await socket.close(code=1008)
+            return
+        try:
+            await relay_websocket(socket, adapter, fixed_model)
+        except Exception as exc:
+            # No credential-bearing exception messages are sent to the client.
+            from starlette.websockets import WebSocketState
+            if socket.application_state == WebSocketState.CONNECTING and "websocket.http.response" in socket.scope.get("extensions", {}):
+                status = getattr(getattr(exc, "response", None), "status_code", 502)
+                if isinstance(exc, (AuthError, GatewayError)):
+                    status = 503
+                await socket.send_denial_response(JSONResponse(status_code=status, content={
+                    "error": {"type": "upstream_websocket_error", "message": "Upstream WebSocket is unavailable"}}))
+                return
+            try:
+                await socket.close(code=1011, reason="Upstream WebSocket connection failed")
+            except RuntimeError:
+                pass
 
     return app

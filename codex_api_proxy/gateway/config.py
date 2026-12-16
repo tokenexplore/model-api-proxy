@@ -13,11 +13,12 @@ from .errors import ConfigError
 OPENAI_ENDPOINTS = (
     "chat/completions", "responses", "embeddings", "images/generations",
     "audio/speech", "moderations", "completions",
+    "files", "uploads", "batches", "vector_stores", "models",
 )
 DEFAULT_ENDPOINTS = {
     "openai": OPENAI_ENDPOINTS,
-    "anthropic": ("messages", "chat/completions"),
-    "codex": ("chat/completions", "responses", "messages"),
+    "anthropic": ("messages", "messages/count_tokens", "files", "skills", "models", "chat/completions"),
+    "codex": ("chat/completions", "responses", "models", "web_search", "messages"),
 }
 RESERVED_PARAMS = {"model", "stream"}
 

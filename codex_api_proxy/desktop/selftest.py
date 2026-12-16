@@ -17,6 +17,9 @@ def main():
         root.withdraw()
         window = ProxyWindow(root, preferences=Path(directory)/'prefs.json', discovery=False)
         try:
+            from . import AUTO_MODEL, NATIVE_CLAUDE
+            assert window.rows[0].model.get() == AUTO_MODEL
+            assert NATIVE_CLAUDE in window.models
             row = window.rows[0]
             row.model.set('test-model')
             row.port.set(str(port))

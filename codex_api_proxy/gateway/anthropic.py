@@ -256,6 +256,7 @@ async def anthropic_chat_stream(upstream: httpx.Response, model: str, include_us
 
 
 class AnthropicAdapter(OpenAIAdapter):
+    native_roots = ("messages", "files", "skills", "models")
     def headers(self, request: Request) -> dict[str, str]:
         headers = httpx.Headers(self.provider.headers)
         key = self.credential()
@@ -269,8 +270,8 @@ class AnthropicAdapter(OpenAIAdapter):
         return dict(headers)
 
     async def handle(self, endpoint: str, payload: dict, request: Request) -> Response:
-        if endpoint == "messages":
-            return await relay_response(await self.send("messages", payload, request))
+        if self.supports_native(endpoint):
+            return await self.native(endpoint, request, body=json.dumps(payload).encode())
         converted = chat_to_anthropic(payload)
         upstream = await self.send("messages", converted, request)
         if upstream.status_code >= 400:
