@@ -99,6 +99,8 @@ h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.3px; }
 footer { margin-top: auto; min-height: 58px; display: flex; align-items: center; justify-content: space-between; color: #a5ad9a; font-size: 9px; gap: 10px; padding-top: 12px; }
 footer>span:first-child { display: flex; align-items: center; gap: 6px; }
 footer code { font-family: 'SFMono-Regular', 'Menlo', monospace; margin-left: 3px; color: #8e9b80; font-size: 9px; }
+.address-refresh { display: inline-flex; align-items: center; gap: 3px; margin-left: 3px; padding: 3px 5px; border: 1px solid #e8ecdf; border-radius: 5px; background: #fbfcf8; color: #75866a; font-size: 9px; cursor: pointer; }
+.address-refresh:disabled { opacity: .55; cursor: default; }
 .footer-version { margin-left: 8px; color: #bac1b0; }
 .footer-dot { height: 4px; width: 4px; background: #9daa8b; }
 .card-error { color: #b7755e; font-size: 10px; }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, ArrowDownLeft, ArrowUpRight, Cable, Check, ChevronRight, CircleHelp, Code2, Copy, Eye, EyeOff, FolderOpen, KeyRound, Loader2, LockKeyhole, Radio, Server, Sparkle, Terminal } from 'lucide-react';
+import { Activity, ArrowDownLeft, ArrowUpRight, Cable, Check, ChevronRight, CircleHelp, Code2, Copy, Eye, EyeOff, FolderOpen, KeyRound, Loader2, LockKeyhole, Radio, RefreshCw, Server, Sparkle, Terminal } from 'lucide-react';
 import { call, isPreview } from './api';
 import { labels, type Draft, type LogEntry, type Provider, type ProviderId, type Snapshot } from './types';
 
@@ -86,6 +86,7 @@ export default function App() {
   const [errors, setErrors] = useState<Partial<Record<ProviderId, string>>>({});
   const [fatal, setFatal] = useState('');
   const [help, setHelp] = useState(false);
+  const [refreshingAddress, setRefreshingAddress] = useState(false);
   const accept = useCallback((snapshot: Snapshot) => {
     setState(snapshot);
     setDrafts(current => Object.fromEntries(snapshot.providers.map(provider => [provider.id, current[provider.id] || { port: String(provider.port), password: '' }])));
@@ -116,6 +117,12 @@ export default function App() {
     finally { setPending(null); }
   };
   const check = async (provider: Provider) => { accept(await call<Snapshot>('check_health', { provider: provider.id })); };
+  const refreshAddress = async () => {
+    setRefreshingAddress(true);
+    try { accept(await call<Snapshot>('refresh_address')); setFatal(''); }
+    catch (error) { setFatal(String(error)); }
+    finally { setRefreshingAddress(false); }
+  };
   return <div className="app-shell">
     <aside className="rail"><div className="app-logo" aria-label="Model API Proxy"><Cable size={25}/></div><nav aria-label="主导航"><button type="button" aria-label="提供方" title="提供方" className={page === 'providers' ? 'active' : ''} onClick={() => setPage('providers')}><Server size={20}/></button><button type="button" aria-label="运行日志" title="运行日志" className={page === 'logs' ? 'active' : ''} onClick={() => setPage('logs')}><Activity size={20}/></button></nav><div className="rail-bottom"><button type="button" aria-label="使用帮助" className={help ? 'active' : ''} onClick={() => setHelp(!help)}><CircleHelp size={19}/></button><span>0.5</span></div></aside>
     <main>
@@ -129,7 +136,7 @@ export default function App() {
         <div className="quiet-note"><LockKeyhole size={13}/><span>模型由 B 机器选择，密码仅对所在提供方生效，本次会话保存。</span></div>
         <section className="activity-panel"><div className="panel-heading"><h2><Activity size={15}/>最近活动</h2><button type="button" onClick={() => setPage('logs')}>全部日志<ChevronRight size={14}/></button></div><LogRows entries={logs}/></section>
       </> : <section className="logs-panel"><div className="log-toolbar"><div className="filter-tabs">{(['', 'codex', 'claude', 'opencode'] as const).map(id => <button type="button" key={id || 'all'} className={filter === id ? 'selected' : ''} onClick={() => setFilter(id)}>{id ? labels[id] : '全部'}</button>)}</div><button type="button" className="folder-button" onClick={() => void call('open_logs').catch(error => setFatal(String(error)))}><FolderOpen size={14}/>打开日志目录<ArrowUpRight size={12}/></button></div><LogRows key={filter} entries={filter ? logs.filter(log => log.provider === filter) : logs}/><div className="log-privacy"><LockKeyhole size={12}/>只记录运行状态，不记录对话内容或密钥。仅保留最近 200 条，超出后自动清理。</div></section>}
-      <footer><span><span className="footer-dot"/>本机地址 <code>{state?.ip || '…'}</code></span><span>Model API Proxy <span className="footer-version">v0.5.2</span></span></footer>
+      <footer><span><span className="footer-dot"/>本机地址 <code>{state?.ip || '…'}</code><button type="button" className="address-refresh" aria-label="刷新本机地址" title="重新读取局域网地址并检测运行中的代理" disabled={refreshingAddress} onClick={() => void refreshAddress()}>{refreshingAddress ? <Loader2 size={12} className="animate-spin"/> : <RefreshCw size={12}/>}<span>{refreshingAddress ? '刷新中' : '刷新'}</span></button></span><span>Model API Proxy <span className="footer-version">v0.5.3</span></span></footer>
     </main>
   </div>;
 }

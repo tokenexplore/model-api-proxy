@@ -1,4 +1,4 @@
-# 开发、构建与安装（0.5.2）
+# 开发、构建与安装（0.5.3）
 
 桌面采用 Tauri 2 + React 18 + TypeScript + Tailwind CSS，与 CC Switch 的主要桌面技术相同。Rust 管理内置 Python 协议引擎，管理命令通过私有 stdin/stdout 管道传递，不开放管理 HTTP 端口。
 

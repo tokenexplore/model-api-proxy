@@ -32,7 +32,7 @@ def prepare_runtime(root):
     (runtime / 'backend').mkdir()
     shutil.copytree(root / 'codex_api_proxy', runtime / 'backend/codex_api_proxy', ignore=ignore)
     (runtime / 'runtime-manifest.json').write_text(json.dumps({
-        'desktop_version': '0.5.2', 'python': sys.version, 'platform': sysconfig.get_platform(),
+        'desktop_version': '0.5.3', 'python': sys.version, 'platform': sysconfig.get_platform(),
         'packages': sorted({f"{dist.metadata['Name']}=={dist.version}" for dist in importlib.metadata.distributions(path=[str(target)])}),
     }, indent=2) + '\n')
     print(f'Prepared private proxy runtime: {runtime}', flush=True)

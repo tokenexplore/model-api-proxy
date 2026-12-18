@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import time
 from urllib.error import HTTPError
@@ -53,10 +54,28 @@ class ProviderManager:
         self.health_jobs = {}
         self.health_epoch = {key: 0 for key in PROVIDERS}
         self.health_last = {key: 0 for key in PROVIDERS}
+        self.health_force_pending = set()
         self.health_executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix='provider-health')
         self.log.write('app_started', message='桌面应用已启动')
 
+    def _refresh_ip(self):
+        current = local_address()
+        if current == self.ip:
+            return False
+        self.ip = current
+        for key in PROVIDERS:
+            self.health_epoch[key] += 1
+            self.health_last[key] = 0
+            self.health_force_pending.add(key)
+            self.health_states[key] = {
+                'ok': None,
+                'status': 'not_checked',
+                'message': '网络地址已变化，正在重新检测',
+            }
+        return True
+
     def snapshot(self):
+        self._refresh_ip()
         self._collect_health()
         rows = []
         for key, item in PROVIDERS.items():
@@ -132,7 +151,14 @@ class ProviderManager:
         return self.log.entries(provider)
 
     @staticmethod
-    def _fetch_health(port, password, force=False):
+    def _fetch_health(host, port, password, force=False):
+        if host.startswith('127.') or host == '::1':
+            return {'ok': False, 'status': 'no_lan_address', 'message': '未检测到可用的局域网地址'}
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as address_probe:
+                address_probe.bind((host, 0))
+        except OSError:
+            return {'ok': False, 'status': 'address_unavailable', 'message': '显示的局域网地址已失效'}
         request = Request(f'http://127.0.0.1:{port}/healthz' + ('?force=1' if force else ''))
         if password:
             request.add_header('Authorization', 'Bearer ' + password)
@@ -146,9 +172,13 @@ class ProviderManager:
                 result = json.loads(response.read(16384))
             if not isinstance(result, dict) or not isinstance(result.get('ok'), bool) or not isinstance(result.get('status'), str):
                 raise ValueError('Invalid local health response')
+            if result['ok']:
+                result['message'] = '当前局域网地址有效，上游模型目录正常'
+            else:
+                result['message'] = '当前局域网地址有效；' + str(result.get('message') or '上游检测失败')
             return result
         except (OSError, ValueError):
-            return {'ok': False, 'status': 'unreachable', 'message': '本地代理检测失败'}
+            return {'ok': False, 'status': 'unreachable', 'message': '当前局域网地址不可达'}
 
     def _collect_health(self):
         for key, (epoch, job) in list(self.health_jobs.items()):
@@ -163,14 +193,17 @@ class ProviderManager:
     def poll_health(self, provider=None, *, force=False):
         if provider is not None and provider not in PROVIDERS:
             raise ValueError('未知提供方')
+        self._refresh_ip()
         self._collect_health()
         for key, controller in self.controllers.items():
             if provider is not None and provider != key:
                 continue
-            if controller.running and key not in self.health_jobs and (force or time.monotonic() - self.health_last[key] >= 60):
+            force_check = force or key in self.health_force_pending
+            if controller.running and key not in self.health_jobs and (force_check or time.monotonic() - self.health_last[key] >= 60):
                 self.health_last[key] = time.monotonic()
-                self.health_jobs[key] = (self.health_epoch[key], self.health_executor.submit(self._fetch_health, self.ports[key], self.access_keys[key], force))
-                self.health_states[key] = {'ok': None, 'status': 'checking', 'message': '正在检测上游', 'checking': True}
+                self.health_jobs[key] = (self.health_epoch[key], self.health_executor.submit(self._fetch_health, self.ip, self.ports[key], self.access_keys[key], force_check))
+                self.health_force_pending.discard(key)
+                self.health_states[key] = {'ok': None, 'status': 'checking', 'message': '正在检测本机地址和上游', 'checking': True}
         return self.snapshot()
 
     def dispatch(self, action, payload):
@@ -186,6 +219,9 @@ class ProviderManager:
             if payload.get('provider') not in PROVIDERS:
                 raise ValueError('未知提供方')
             return self.poll_health(payload['provider'], force=True)
+        if action == 'refresh_address':
+            self._refresh_ip()
+            return self.poll_health(force=True)
         if action == 'configure':
             self.configure(payload.get('provider'), payload.get('port'))
             return self.snapshot()
@@ -197,6 +233,7 @@ class ProviderManager:
             key = payload.get('provider')
             if key not in PROVIDERS:
                 raise ValueError('未知提供方')
+            self._refresh_ip()
             root = f'http://{self.ip}:{self.ports[key]}'
             flavor = payload.get('format', 'default')
             if flavor not in {'default', 'claude'} or (flavor == 'claude' and key != 'opencode'):

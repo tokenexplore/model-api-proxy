@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codex-api-proxy"
-version = "0.5.2"
+version = "0.5.3"
 description = "Recovered local Codex API proxy and extensible model gateway"
 readme = "README.md"
 requires-python = ">=3.11"
